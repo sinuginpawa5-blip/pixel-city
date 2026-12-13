@@ -16,7 +16,7 @@
   #shoot:active { background: rgba(255,60,60,0.8); }
   #action { position:absolute; bottom:170px; right:50px; width:70px; height:70px; border-radius:50%; background: rgba(60,200,60,0.5); border:2px solid rgba(255,255,255,0.5); pointer-events:auto; display:flex; align-items:center; justify-content:center; color:#fff; font-weight:bold; font-size:11px; }
   #action:active { background: rgba(60,200,60,0.8); }
-  #hud { position:absolute; top:10px; left:10px; color:#fff; font-size:13px; text-shadow:1px 1px 2px #000; white-space:pre; }
+  #hud { position:absolute; top:10px; left:10px; color:#fff; font-size:14px; text-shadow:1px 1px 3px #000; white-space:pre; background: rgba(0,0,0,0.4); padding: 8px; border-radius: 8px; }
 </style>
 </head>
 <body>
@@ -61,7 +61,7 @@ function isBlocked(x, y, r) {
          tileAt(Math.floor((x+r)/TILE), Math.floor((y+r)/TILE));
 }
 
-const me = { id:null, x:20, y:20, r:12, color: randColor, name: tgName, inCar:false, carId:0, dir:0 };
+const me = { id:null, x:20, y:20, r:12, color: randColor, name: tgName, inCar:false, carId:0, dir:0, hp: 100, kills: 0, deaths: 0 };
 const players = new Map();
 let cars = [];
 const bullets = [];
@@ -104,16 +104,32 @@ function connect() {
       me.id = m.id; cars = m.cars; players.clear();
       m.players.forEach(p => { if (p.id !== me.id) players.set(p.id, p); });
       const meOnServer = m.players.find(p => p.id === me.id);
-      if (meOnServer) { me.x = meOnServer.x; me.y = meOnServer.y; }
+      if (meOnServer) { me.x = meOnServer.x; me.y = meOnServer.y; me.hp = meOnServer.hp; me.kills = meOnServer.kills; me.deaths = meOnServer.deaths; }
     } else if (m.type === 'playerJoin') {
       if (m.player.id !== me.id) players.set(m.player.id, m.player);
     } else if (m.type === 'playerLeave') {
       players.delete(m.id);
     } else if (m.type === 'snapshot') {
       cars = m.cars;
-      m.players.forEach(p => { if (p.id !== me.id) players.set(p.id, p); });
+      m.players.forEach(p => { 
+        if (p.id !== me.id) {
+          players.set(p.id, p);
+        } else {
+          me.hp = p.hp; me.kills = p.kills; me.deaths = p.deaths;
+        }
+      });
     } else if (m.type === 'shoot') {
       bullets.push({ x:m.x, y:m.y, dx:m.dx, dy:m.dy, life:1.5, from:m.id });
+    } else if (m.type === 'syncStats') {
+      if (m.id === me.id) { me.hp = m.hp; me.kills = m.kills; me.deaths = m.deaths; }
+      else {
+        const p = players.get(m.id); if (p) { p.hp = m.hp; p.kills = m.kills; p.deaths = m.deaths; }
+      }
+    } else if (m.type === 'respawn') {
+      if (m.id === me.id) { me.x = m.x; me.y = m.y; bullets.length = 0; }
+      else {
+        const p = players.get(m.id); if (p) { p.x = m.x; p.y = m.y; }
+      }
     }
   };
   ws.onclose = () => setTimeout(connect, 2000);
@@ -158,17 +174,30 @@ function update(dt) {
 
   shootCooldown -= dt;
   if (input.shoot && shootCooldown <= 0) {
-    shootCooldown = 0.22;
+    shootCooldown = 0.3;
     const bx = me.x + Math.cos(me.dir) * 20;
     const by = me.y + Math.sin(me.dir) * 20;
     bullets.push({ x:bx, y:by, dx:Math.cos(me.dir)*650, dy:Math.sin(me.dir)*650, life:1.2, from:me.id });
     if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type:'shoot', x:bx, y:by, dx:Math.cos(me.dir)*650, dy:Math.sin(me.dir)*650 }));
   }
 
+  // Проверка попадания пуль в других игроков
   for (let i = bullets.length - 1; i >= 0; i--) {
     const b = bullets[i];
     b.x += b.dx * dt; b.y += b.dy * dt; b.life -= dt;
-    if (b.life <= 0 || isBlocked(b.x, b.y, 2)) bullets.splice(i, 1);
+    
+    let hit = false;
+    if (b.from === me.id) {
+      for (const p of players.values()) {
+        if (!p.inCar && Math.hypot(b.x - p.x, b.y - p.y) < 20) {
+          if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: 'hit', victim: p.id }));
+          hit = true;
+          break;
+        }
+      }
+    }
+    
+    if (hit || b.life <= 0 || isBlocked(b.x, b.y, 2)) bullets.splice(i, 1);
   }
 
   cam.x = me.x - CSSW/2;
@@ -218,54 +247,66 @@ function draw() {
     }
   }
 
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+
+  // Рисуем машины
   for (const car of cars) {
     if (car.occupied && car.id !== me.carId) continue;
     const sx = car.x - cam.x, sy = car.y - cam.y;
     if (sx < -60 || sy < -60 || sx > CSSW+60 || sy > CSSH+60) continue;
-    ctx.fillStyle = car.color;
-    ctx.fillRect(sx-22, sy-14, 44, 28);
-    ctx.fillStyle = '#1a1a1a';
-    ctx.fillRect(sx-16, sy-10, 32, 20);
-    ctx.fillStyle = '#9df';
-    ctx.fillRect(sx-12, sy-6, 24, 12);
+    ctx.font = '36px Arial';
+    ctx.fillText('🚗', sx, sy);
   }
 
+  // Рисуем других игроков
   for (const p of players.values()) {
     const sx = p.x - cam.x, sy = p.y - cam.y;
     if (sx < -60 || sy < -60 || sx > CSSW+60 || sy > CSSH+60) continue;
+    
     if (!p.inCar) {
-      ctx.fillStyle = p.color;
-      ctx.fillRect(sx-12, sy-12, 24, 24);
-      ctx.fillStyle = '#000';
-      ctx.fillRect(sx-5, sy-5, 10, 10);
+      ctx.font = '32px Arial';
+      ctx.fillText('🧍', sx, sy);
     }
+    
+    // Имя и HP над головой
     ctx.fillStyle = '#fff';
-    ctx.font = '11px monospace';
-    ctx.textAlign = 'center';
-    ctx.fillText(p.name, sx, sy-18);
+    ctx.font = 'bold 12px monospace';
+    ctx.fillText(p.name, sx, sy - 30);
+    
+    // Полоска HP
+    const hpW = 30;
+    const hpX = sx - hpW/2;
+    const hpY = sy - 22;
+    ctx.fillStyle = '#f00';
+    ctx.fillRect(hpX, hpY, hpW, 4);
+    ctx.fillStyle = '#0f0';
+    ctx.fillRect(hpX, hpY, hpW * (p.hp / 100), 4);
   }
 
+  // Рисуем себя
   const msx = me.x - cam.x, msy = me.y - cam.y;
   if (!me.inCar) {
-    ctx.fillStyle = me.color;
-    ctx.fillRect(msx-12, msy-12, 24, 24);
-    ctx.fillStyle = '#000';
-    ctx.fillRect(msx + Math.cos(me.dir)*5 - 3, msy + Math.sin(me.dir)*5 - 3, 6, 6);
+    ctx.font = '32px Arial';
+    ctx.fillText('🧍', msx, msy);
   }
 
+  // Рисуем пули
   for (const b of bullets) {
     const sx = b.x - cam.x, sy = b.y - cam.y;
-    ctx.fillStyle = '#ffe44a';
-    ctx.fillRect(sx-3, sy-3, 6, 6);
+    ctx.font = '16px Arial';
+    ctx.fillText('💥', sx, sy);
   }
 
   ctx.restore();
 
-  document.getElementById('hud').textContent =
-    `Игроков онлайн: ${players.size + 1}\n` +
-    `Режим: ${me.inCar ? 'В МАШИНЕ' : 'ПЕШКОМ'}\n` +
-    `Позиция: ${Math.round(me.x)}, ${Math.round(me.y)}\n` +
-    `Имя: ${me.name}`;
+  // Обновляем HUD
+  document.getElementById('hud').innerHTML =
+    `<b>${me.name}</b><br>` +
+    `<span style="color:#0f0">HP: ${me.hp}</span> | ` +
+    `<span style="color:#ff4">Убийств: ${me.kills}</span> | ` +
+    `<span style="color:#f44">Смертей: ${me.deaths}</span><br>` +
+    `Онлайн: ${players.size + 1} | ${me.inCar ? 'В МАШИНЕ 🚗' : 'ПЕШКОМ 🚶'}`;
 }
 
 function loop(now) {
