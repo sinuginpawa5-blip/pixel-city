@@ -3,37 +3,170 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<title>Pixel City</title>
+<title>Pixel City GTA</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <style>
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-  html, body { margin:0; padding:0; overflow:hidden; background:#111; touch-action:none; height:100%; user-select:none; font-family: monospace; }
+  html, body { margin:0; padding:0; overflow:hidden; background:#111; touch-action:none; height:100%; user-select:none; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
   canvas { display:block; }
   #ui { position: fixed; inset: 0; pointer-events: none; }
-  #joystick { position:absolute; bottom:30px; left:30px; width:130px; height:130px; border-radius:50%; background: rgba(255,255,255,0.1); border:2px solid rgba(255,255,255,0.3); pointer-events:auto; }
-  #knob { position:absolute; left:40px; top:40px; width:50px; height:50px; border-radius:50%; background: rgba(255,255,255,0.55); }
-  #shoot { position:absolute; bottom:50px; right:30px; width:90px; height:90px; border-radius:50%; background: rgba(255,60,60,0.45); border:2px solid rgba(255,255,255,0.5); pointer-events:auto; display:flex; align-items:center; justify-content:center; color:#fff; font-weight:bold; }
-  #shoot:active { background: rgba(255,60,60,0.8); }
-  #action { position:absolute; bottom:170px; right:50px; width:70px; height:70px; border-radius:50%; background: rgba(60,200,60,0.5); border:2px solid rgba(255,255,255,0.5); pointer-events:auto; display:flex; align-items:center; justify-content:center; color:#fff; font-weight:bold; font-size:11px; }
-  #action:active { background: rgba(60,200,60,0.8); }
-  #hud { position:absolute; top:10px; left:10px; color:#fff; font-size:13px; text-shadow:1px 1px 2px #000; background: rgba(0,0,0,0.6); padding: 8px 12px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.2); }
+  
+  /* Управление */
+  #joystick { position:absolute; bottom:30px; left:30px; width:140px; height:140px; border-radius:50%; background: rgba(255,255,255,0.1); border:2px solid rgba(255,255,255,0.3); pointer-events:auto; }
+  #knob { position:absolute; left:45px; top:45px; width:50px; height:50px; border-radius:50%; background: rgba(255,255,255,0.7); }
+  #shoot { position:absolute; bottom:40px; right:30px; width:100px; height:100px; border-radius:50%; background: rgba(255,60,60,0.6); border:3px solid rgba(255,255,255,0.8); pointer-events:auto; display:flex; align-items:center; justify-content:center; color:#fff; font-weight:bold; font-size:18px; }
+  #shoot:active { background: rgba(255,60,60,1); transform: scale(0.95); }
+  #action { position:absolute; bottom:160px; right:40px; width:80px; height:80px; border-radius:50%; background: rgba(60,200,60,0.6); border:3px solid rgba(255,255,255,0.8); pointer-events:auto; display:flex; align-items:center; justify-content:center; color:#fff; font-weight:bold; font-size:14px; }
+  #action:active { background: rgba(60,200,60,1); transform: scale(0.95); }
+
+  /* HUD и Кнопки */
+  #hud { position:absolute; top:10px; left:10px; color:#fff; font-size:14px; text-shadow:1px 1px 3px #000; background: rgba(0,0,0,0.7); padding: 10px 15px; border-radius: 12px; border: 2px solid rgba(255,255,255,0.1); }
+  #top-buttons { position:absolute; top:10px; right:15px; display:flex; gap:10px; pointer-events:auto; }
+  .btn-ui { background: rgba(0,0,0,0.7); color:#fff; border: 1px solid rgba(255,255,255,0.3); padding: 10px 15px; border-radius: 8px; font-weight:bold; cursor:pointer; }
+  .btn-ui:active { background: rgba(255,255,255,0.2); }
+
+  /* Чат */
+  #chat-container { position:absolute; bottom: 200px; left: 10px; width: 250px; height: 150px; overflow-y: scroll; pointer-events:none; display:flex; flex-direction:column; justify-content:flex-end; }
+  .chat-msg { color:#fff; font-size:12px; text-shadow: 1px 1px 2px #000; margin-bottom: 4px; background: rgba(0,0,0,0.4); padding: 4px 8px; border-radius: 6px; width: fit-content; max-width: 100%; word-wrap: break-word; }
+  #chat-input-container { position:absolute; bottom: 200px; left: 10px; display:none; pointer-events:auto; width: 250px; }
+  #chat-input { width: 100%; padding: 10px; border-radius: 20px; border: none; outline: none; background: rgba(255,255,255,0.9); font-size: 16px; }
+
+  /* Модальные окна */
+  .modal { position: fixed; inset: 0; background: rgba(0,0,0,0.8); display: none; flex-direction: column; align-items: center; justify-content: center; z-index: 100; pointer-events: auto; }
+  .modal-content { background: #222; border: 2px solid #555; border-radius: 15px; padding: 20px; width: 90%; max-width: 400px; color: white; text-align: center; }
+  .modal h2 { margin-top: 0; color: #ffea00; }
+  .shop-item { display: flex; justify-content: space-between; align-items: center; padding: 10px; border-bottom: 1px solid #444; margin-bottom: 10px; }
+  .buy-btn { background: #0f0; color: #000; border: none; padding: 8px 15px; border-radius: 5px; font-weight: bold; cursor: pointer; }
+  .buy-btn:active { background: #0a0; }
+  .buy-btn:disabled { background: #555; color: #888; }
+  .close-btn { background: #f00; color: white; border: none; padding: 10px 20px; border-radius: 5px; font-weight: bold; margin-top: 15px; cursor: pointer; width: 100%; }
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
 <div id="ui">
   <div id="hud"></div>
+  
+  <div id="top-buttons">
+    <button class="btn-ui" id="btn-chat">💬</button>
+    <button class="btn-ui" id="btn-shop">🛒</button>
+    <button class="btn-ui" id="btn-settings">⚙️</button>
+  </div>
+
+  <div id="chat-container"></div>
+  <div id="chat-input-container">
+    <input type="text" id="chat-input" placeholder="Введите сообщение..." maxlength="50" autocomplete="off">
+  </div>
+
   <div id="joystick"><div id="knob"></div></div>
   <div id="shoot">FIRE</div>
   <div id="action">E</div>
 </div>
-<script>
-// ЛОВУШКА ОШИБОК
-window.onerror = function(msg, url, line) {
-  document.getElementById('hud').innerHTML = '<span style="color:red; font-size:16px;">ОШИБКА:<br>' + msg + '<br>Строка: ' + line + '</span>';
-  return false;
-};
 
+<!-- Модалка Магазина -->
+<div class="modal" id="shop-modal">
+  <div class="modal-content">
+    <h2>🛒 Магазин 24/7</h2>
+    <p>Твои деньги: <span id="shop-money" style="color:#0f0; font-weight:bold;">0 $</span></p>
+    <div class="shop-item">
+      <span>💊 Аптечка (HP 100)</span>
+      <button class="buy-btn" onclick="buyItem('heal')">50 $</button>
+    </div>
+    <div class="shop-item">
+      <span>🔫 Дробовик (40 урона)</span>
+      <button class="buy-btn" onclick="buyItem('shotgun')">200 $</button>
+    </div>
+    <button class="close-btn" onclick="closeModal('shop-modal')">Закрыть</button>
+  </div>
+</div>
+
+<!-- Модалка Настроек -->
+<div class="modal" id="settings-modal">
+  <div class="modal-content">
+    <h2>⚙️ Настройки</h2>
+    <div class="shop-item">
+      <span>Музыка</span>
+      <input type="range" id="music-vol" min="0" max="1" step="0.1" value="0.3">
+    </div>
+    <div class="shop-item">
+      <span>Звуки</span>
+      <input type="range" id="sfx-vol" min="0" max="1" step="0.1" value="0.5">
+    </div>
+    <button class="close-btn" onclick="closeModal('settings-modal')">Сохранить</button>
+  </div>
+</div>
+
+<script>
+// --- ЗВУКИ И МУЗЫКА (Web Audio API) ---
+let audioCtx, musicGain, sfxGain;
+let isMusicPlaying = false;
+
+function initAudio() {
+  if (audioCtx) return;
+  audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  
+  musicGain = audioCtx.createGain();
+  sfxGain = audioCtx.createGain();
+  musicGain.connect(audioCtx.destination);
+  sfxGain.connect(audioCtx.destination);
+  
+  musicGain.gain.value = 0.3;
+  sfxGain.gain.value = 0.5;
+
+  // Простая фоновая музыка (синтезатор)
+  if (!isMusicPlaying) {
+    isMusicPlaying = true;
+    const notes = [130.81, 146.83, 164.81, 174.61, 196.00]; // C3, D3, E3, F3, G3
+    let noteIndex = 0;
+    setInterval(() => {
+      if (audioCtx.state === 'suspended') return;
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.value = notes[noteIndex % notes.length];
+      gain.gain.setValueAtTime(0.05, audioCtx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.5);
+      osc.connect(gain);
+      gain.connect(musicGain);
+      osc.start();
+      osc.stop(audioCtx.currentTime + 0.5);
+      noteIndex++;
+    }, 400); // Ритм музыки
+  }
+}
+
+function playSound(type) {
+  if (!audioCtx || audioCtx.state === 'suspended') return;
+  const t = audioCtx.currentTime;
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  
+  if (type === 'shoot') {
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(400, t);
+    osc.frequency.exponentialRampToValueAtTime(100, t + 0.1);
+    gain.gain.setValueAtTime(0.2, t);
+    gain.gain.exponentialRampToValueAtTime(0.01, t + 0.1);
+    osc.start(t); osc.stop(t + 0.1);
+  } else if (type === 'hit') {
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(200, t);
+    gain.gain.setValueAtTime(0.3, t);
+    gain.gain.exponentialRampToValueAtTime(0.01, t + 0.2);
+    osc.start(t); osc.stop(t + 0.2);
+  } else if (type === 'money') {
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(800, t);
+    osc.frequency.setValueAtTime(1200, t + 0.1);
+    gain.gain.setValueAtTime(0.2, t);
+    gain.gain.exponentialRampToValueAtTime(0.01, t + 0.3);
+    osc.start(t); osc.stop(t + 0.3);
+  }
+  osc.connect(gain);
+  gain.connect(sfxGain);
+}
+
+// --- БАЗОВЫЙ КОД ИГРЫ ---
 const tg = window.Telegram?.WebApp;
 if (tg) { try { tg.ready(); tg.expand(); tg.disableVerticalSwipes?.(); } catch(e){} }
 const tgUser = tg?.initDataUnsafe?.user;
@@ -53,7 +186,11 @@ function resize() {
 }
 addEventListener('resize', resize); resize();
 
-const TILE = 40, MAP_W = 100, MAP_H = 100;
+// NPC (Пешеходы)
+const npcs = [];
+for(let i=0; i<15; i++) {
+  npcs.push({ x: Math.random()*4000, y: Math.random()*4000, dir: Math.random()*Math.PI*2, speed: 0.5 + Math.random(), alive: true });
+}const TILE = 40, MAP_W = 100, MAP_H = 100;
 function tileAt(tx, ty) {
   if (tx < 0 || ty < 0 || tx >= MAP_W || ty >= MAP_H) return 1;
   const bx = tx % 10, by = ty % 10;
@@ -68,15 +205,17 @@ function isBlocked(x, y, r) {
          tileAt(Math.floor((x+r)/TILE), Math.floor((y+r)/TILE)) === 1;
 }
 
-const me = { id:null, x:20, y:20, r:12, color: randColor, name: tgName, inCar:false, carId:0, dir:0, hp: 100, kills: 0, deaths: 0, money: 0 };
+const me = { id:null, x:20, y:20, r:12, color: randColor, name: tgName, inCar:false, carId:0, dir:0, hp: 100, kills: 0, deaths: 0, money: 0, weapon: 'pistol' };
 const players = new Map();
 let cars = [];
 let loots = [];
 const bullets = [];
+const particles = [];
 const cam = { x:0, y:0, targetX:0, targetY:0 };
 const input = { dx:0, dy:0, shoot:false };
 let actionQueue = 0;
 
+// Управление (Джойстик)
 const joy = document.getElementById('joystick');
 const knob = document.getElementById('knob');
 let joyTouch = null;
@@ -91,7 +230,7 @@ function handleJoy(e) {
   knob.style.transform = `translate(${dx}px, ${dy}px)`;
   input.dx = dx / max; input.dy = dy / max;
 }
-joy.addEventListener('touchstart', e => { e.preventDefault(); joyTouch = e.touches[0].identifier; handleJoy(e); }, {passive:false});
+joy.addEventListener('touchstart', e => { e.preventDefault(); initAudio(); joyTouch = e.touches[0].identifier; handleJoy(e); }, {passive:false});
 joy.addEventListener('touchmove', e => { if (joyTouch !== null) { e.preventDefault(); handleJoy(e); } }, {passive:false});
 joy.addEventListener('touchend', e => { e.preventDefault(); joyTouch = null; input.dx = 0; input.dy = 0; knob.style.transform = ''; }, {passive:false});
 joy.addEventListener('touchcancel', () => { joyTouch = null; input.dx = 0; input.dy = 0; knob.style.transform = ''; });
@@ -101,13 +240,9 @@ document.getElementById('shoot').addEventListener('touchend', e => { e.preventDe
 document.getElementById('shoot').addEventListener('touchcancel', () => { input.shoot = false; });
 document.getElementById('action').addEventListener('touchstart', e => { e.preventDefault(); actionQueue++; }, {passive:false});
 
+// WebSocket
 let ws;
-// Вспомогательная функция для безопасной отправки (только если связь есть)
-function sendWS(data) {
-  if (ws && ws.readyState === 1) {
-    ws.send(JSON.stringify(data));
-  }
-}
+function sendWS(data) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(data)); }
 
 function connect() {
   const proto = location.protocol === 'https:' ? 'wss://' : 'ws://';
@@ -120,7 +255,7 @@ function connect() {
       if(m.loots) loots = m.loots;
       m.players.forEach(p => { if (p.id !== me.id) players.set(p.id, p); });
       const meOnServer = m.players.find(p => p.id === me.id);
-      if (meOnServer) { me.x = meOnServer.x; me.y = meOnServer.y; me.hp = meOnServer.hp; }
+      if (meOnServer) { me.x = meOnServer.x; me.y = meOnServer.y; me.hp = meOnServer.hp; me.weapon = meOnServer.weapon; }
     } else if (m.type === 'playerJoin') {
       if (m.player.id !== me.id) players.set(m.player.id, m.player);
     } else if (m.type === 'playerLeave') {
@@ -132,21 +267,73 @@ function connect() {
         else { me.hp = p.hp; me.kills = p.kills; me.deaths = p.deaths; me.money = p.money; }
       });
     } else if (m.type === 'shoot') {
-      bullets.push({ x:m.x, y:m.y, dx:m.dx, dy:m.dy, life:1.5, from:m.id });
-    } else if (m.type === 'syncLoot' && loots) {
+      bullets.push({ x:m.x, y:m.y, dx:m.dx, dy:m.dy, life:1.5, from:m.id, weapon: m.weapon });
+      if (m.id !== me.id) playSound('shoot');
+    } else if (m.type === 'syncLoot') {
       const l = loots.find(loot => loot.id === m.id);
       if (l) { l.x = m.x; l.y = m.y; }
     } else if (m.type === 'syncStats') {
       if (m.id === me.id) { me.hp = m.hp; me.kills = m.kills; me.deaths = m.deaths; me.money = m.money; }
+    } else if (m.type === 'weaponSync') {
+      if (m.weapon) me.weapon = m.weapon;
     } else if (m.type === 'respawn') {
-      if (m.id === me.id) { me.x = m.x; me.y = m.y; bullets.length = 0; }
-      else { const p = players.get(m.id); if (p) { p.x = m.x; p.y = m.y; } }
+      if (m.id === me.id) { me.x = m.x; me.y = m.y; bullets.length = 0; me.inCar = false; me.carId = 0; }
+      else { const p = players.get(m.id); if (p) { p.x = m.x; p.y = m.y; p.inCar = false; p.carId = 0; } }
+    } else if (m.type === 'chat') {
+      addChatMessage(m.name, m.text, m.color);
     }
   };
   ws.onclose = () => setTimeout(connect, 2000);
 }
 connect();
 
+// Чат
+const chatContainer = document.getElementById('chat-container');
+const chatInputContainer = document.getElementById('chat-input-container');
+const chatInput = document.getElementById('chat-input');
+document.getElementById('btn-chat').addEventListener('click', () => {
+  chatInputContainer.style.display = 'block';
+  chatInput.focus();
+});
+chatInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && chatInput.value.trim() !== '') {
+    sendWS({ type: 'chat', text: chatInput.value.trim() });
+    chatInput.value = '';
+    chatInputContainer.style.display = 'none';
+    chatInput.blur();
+  }
+});
+chatInput.addEventListener('blur', () => {
+  chatInputContainer.style.display = 'none';
+});
+
+function addChatMessage(name, text, color) {
+  const el = document.createElement('div');
+  el.className = 'chat-msg';
+  el.innerHTML = `<span style="color:${color}; font-weight:bold;">${name}:</span> ${text}`;
+  chatContainer.appendChild(el);
+  chatContainer.scrollTop = chatContainer.scrollHeight;
+  setTimeout(() => { if(el.parentNode) el.parentNode.removeChild(el); }, 10000); // Удаление через 10 сек
+}
+
+// Магазин
+function openModal(id) { document.getElementById(id).style.display = 'flex'; }
+function closeModal(id) { document.getElementById(id).style.display = 'none'; }
+document.getElementById('btn-shop').addEventListener('click', () => {
+  document.getElementById('shop-money').innerText = me.money + ' $';
+  openModal('shop-modal');
+});
+document.getElementById('btn-settings').addEventListener('click', () => openModal('settings-modal'));
+
+document.getElementById('music-vol').addEventListener('input', (e) => { if(musicGain) musicGain.gain.value = parseFloat(e.target.value); });
+document.getElementById('sfx-vol').addEventListener('input', (e) => { if(sfxGain) sfxGain.gain.value = parseFloat(e.target.value); });
+
+function buyItem(item) {
+  sendWS({ type: 'buy', item });
+  setTimeout(() => { document.getElementById('shop-money').innerText = me.money + ' $'; }, 100);
+}
+
+// Игровой цикл и логика
 let shootCooldown = 0, lastSend = 0, last = performance.now();
 
 function update(dt) {
@@ -160,6 +347,7 @@ function update(dt) {
     if (!isBlocked(me.x, me.y+vy, me.r)) me.y += vy;
   }
 
+  // Вход/выход из машины
   while (actionQueue > 0) {
     actionQueue--;
     if (me.inCar) {
@@ -174,46 +362,93 @@ function update(dt) {
 
   if (me.inCar) {
     const car = cars.find(c => c.id === me.carId);
-    if (car) {
-      car.x = me.x; car.y = me.y;
-      sendWS({type:'carUpdate', carId:car.id, x:me.x, y:me.y, occupied:true});
-    }
+    if (car) { car.x = me.x; car.y = me.y; sendWS({type:'carUpdate', carId:car.id, x:me.x, y:me.y, occupied:true}); }
   }
 
+  // Сбор денег
   if (loots) {
     for (let i = 0; i < loots.length; i++) {
       const l = loots[i];
       if (Math.hypot(me.x - l.x, me.y - l.y) < 40) {
         sendWS({ type: 'collect', lootId: l.id });
+        playSound('money');
         break;
       }
     }
   }
 
+  // Стрельба
   shootCooldown -= dt;
   if (input.shoot && shootCooldown <= 0) {
-    shootCooldown = 0.25;
-    const bx = me.x + Math.cos(me.dir) * 20;
-    const by = me.y + Math.sin(me.dir) * 20;
-    bullets.push({ x:bx, y:by, dx:Math.cos(me.dir)*700, dy:Math.sin(me.dir)*700, life:1.2, from:me.id });
-    sendWS({ type:'shoot', x:bx, y:by, dx:Math.cos(me.dir)*700, dy:Math.sin(me.dir)*700 });
+    shootCooldown = me.weapon === 'shotgun' ? 0.6 : 0.25;
+    const numBullets = me.weapon === 'shotgun' ? 3 : 1;
+    for(let i=0; i<numBullets; i++) {
+      const spread = me.weapon === 'shotgun' ? (Math.random() - 0.5) * 0.4 : 0;
+      const angle = me.dir + spread;
+      const bx = me.x + Math.cos(angle) * 20;
+      const by = me.y + Math.sin(angle) * 20;
+      bullets.push({ x:bx, y:by, dx:Math.cos(angle)*700, dy:Math.sin(angle)*700, life:1.2, from:me.id, weapon: me.weapon });
+      sendWS({ type:'shoot', x:bx, y:by, dx:Math.cos(angle)*700, dy:Math.sin(angle)*700, weapon: me.weapon });
+    }
+    playSound('shoot');
   }
 
+  // Физика пуль и попадания
   for (let i = bullets.length - 1; i >= 0; i--) {
     const b = bullets[i];
     b.x += b.dx * dt; b.y += b.dy * dt; b.life -= dt;
     let hit = false;
+    
+    // Попадание в игрока
     if (b.from === me.id) {
       for (const p of players.values()) {
         if (!p.inCar && Math.hypot(b.x - p.x, b.y - p.y) < 20) {
-          sendWS({ type: 'hit', victim: p.id });
-          hit = true; break;
+          sendWS({ type: 'hit', victim: p.id, weapon: b.weapon });
+          hit = true; playSound('hit');
+          particles.push({x: b.x, y: b.y, vx: (Math.random()-0.5)*200, vy: (Math.random()-0.5)*200, life: 0.5, color: '#f00'});
+          break;
         }
       }
     }
-    if (hit || b.life <= 0 || isBlocked(b.x, b.y, 2)) bullets.splice(i, 1);
+    
+    // Попадание в NPC
+    for(const npc of npcs) {
+      if(b.from === me.id && npc.alive && Math.hypot(b.x - npc.x, b.y - npc.y) < 15) {
+        npc.alive = false; hit = true;
+        particles.push({x: b.x, y: b.y, vx: (Math.random()-0.5)*200, vy: (Math.random()-0.5)*200, life: 0.5, color: '#f00'});
+      }
+    }
+
+    // Попадание в стену
+    if (!hit && isBlocked(b.x, b.y, 2)) {
+      hit = true;
+      for(let j=0; j<3; j++) particles.push({x: b.x, y: b.y, vx: (Math.random()-0.5)*100, vy: (Math.random()-0.5)*100, life: 0.3, color: '#fff'});
+    }
+
+    if (hit || b.life <= 0) bullets.splice(i, 1);
   }
 
+  // Обновление частиц
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+    p.x += p.vx * dt; p.y += p.vy * dt; p.life -= dt;
+    if (p.life <= 0) particles.splice(i, 1);
+  }
+
+  // NPC логика (бродилки)
+  for(const npc of npcs) {
+    if(!npc.alive) {
+      if(Math.random() < 0.01) { npc.alive = true; npc.x = me.x + (Math.random()-0.5)*1000; npc.y = me.y + (Math.random()-0.5)*1000; }
+      continue;
+    }
+    npc.x += Math.cos(npc.dir) * npc.speed;
+    npc.y += Math.sin(npc.dir) * npc.speed;
+    if(isBlocked(npc.x, npc.y, 10)) {
+      npc.dir = Math.random() * Math.PI * 2;
+    }
+  }
+
+  // Плавная камера
   cam.targetX = me.x - CSSW/2;
   cam.targetY = me.y - CSSH/2;
   cam.x += (cam.targetX - cam.x) * 10 * dt;
@@ -222,65 +457,87 @@ function update(dt) {
   const now = performance.now();
   if (now - lastSend > 50) {
     lastSend = now;
-    sendWS({ type:'state', x:me.x, y:me.y, inCar:me.inCar, carId:me.carId });
+    sendWS({ type:'state', x:me.x, y:me.y, inCar:me.inCar, carId:me.carId, dir: me.dir });
   }
-}
-
-function drawCar(x, y, color, isPlayer) {
-  const w = 24, h = 44;
+}// Функции отрисовки
+function drawCar(x, y, color, isPlayer, dir) {
+  const w = 26, h = 46;
   ctx.save();
   ctx.translate(x, y);
+  ctx.rotate(dir || 0);
   
-  ctx.fillStyle = 'rgba(0,0,0,0.4)';
-  ctx.fillRect(-w/2 + 4, -h/2 + 4, w, h);
+  ctx.fillStyle = 'rgba(0,0,0,0.5)'; // Тень
+  ctx.fillRect(-w/2 + 5, -h/2 + 5, w, h);
   
+  // Кузов
   ctx.fillStyle = color;
   ctx.fillRect(-w/2, -h/2, w, h);
   
-  ctx.fillStyle = '#222';
-  ctx.fillRect(-w/2 + 4, -h/2 + 8, w - 8, h - 16);
+  // Детали
+  ctx.fillStyle = '#222'; // Салон
+  ctx.fillRect(-w/2 + 4, -h/2 + 10, w - 8, h - 20);
+  ctx.fillStyle = '#88ccff'; // Лобовое
+  ctx.fillRect(-w/2 + 4, -h/2 + 2, w - 8, 8);
+  ctx.fillRect(-w/2 + 4, h/2 - 10, w - 8, 8);
   
-  ctx.fillStyle = '#88ccff';
-  ctx.fillRect(-w/2 + 5, -h/2 + 2, w - 10, 6);
-  ctx.fillRect(-w/2 + 5, h/2 - 8, w - 10, 6);
-  
+  // Фары
   if (isPlayer) {
+    ctx.fillStyle = 'rgba(255,255,0,0.3)'; // Свет от фар
+    ctx.beginPath();
+    ctx.moveTo(-w/2+4, -h/2);
+    ctx.lineTo(-w/2-20, -h/2-30);
+    ctx.lineTo(w/2+20, -h/2-30);
+    ctx.lineTo(w/2-4, -h/2);
+    ctx.fill();
+
     ctx.fillStyle = '#ffff00';
-    ctx.fillRect(-w/2 + 2, -h/2 + 2, 4, 4);
-    ctx.fillRect(w/2 - 6, -h/2 + 2, 4, 4);
+    ctx.fillRect(-w/2 + 4, -h/2 + 1, 4, 4);
+    ctx.fillRect(w/2 - 8, -h/2 + 1, 4, 4);
   }
   ctx.restore();
 }
 
-function drawPlayer(x, y, color, dir) {
+function drawPlayer(x, y, color, dir, weapon) {
   ctx.save();
   ctx.translate(x, y);
   
   ctx.fillStyle = 'rgba(0,0,0,0.4)';
   ctx.beginPath();
-  ctx.ellipse(2, 2, 12, 12, 0, 0, Math.PI*2);
+  ctx.ellipse(3, 3, 14, 14, 0, 0, Math.PI*2);
   ctx.fill();
 
   ctx.rotate(dir);
   
+  // Тело
   ctx.fillStyle = color;
   ctx.beginPath();
-  ctx.arc(0, 0, 10, 0, Math.PI*2);
+  ctx.arc(0, 0, 11, 0, Math.PI*2);
   ctx.fill();
+  ctx.strokeStyle = '#000';
+  ctx.lineWidth = 2;
+  ctx.stroke();
   
+  // Голова
   ctx.fillStyle = '#ffcc99';
   ctx.beginPath();
-  ctx.arc(4, 0, 5, 0, Math.PI*2);
+  ctx.arc(5, 0, 6, 0, Math.PI*2);
   ctx.fill();
   
+  // Оружие
   ctx.fillStyle = '#333';
-  ctx.fillRect(8, -2, 12, 4);
+  if (weapon === 'shotgun') {
+    ctx.fillRect(8, -3, 18, 6);
+    ctx.fillStyle = '#855';
+    ctx.fillRect(8, -3, 8, 6); // Деревянная рукоять
+  } else {
+    ctx.fillRect(8, -2, 12, 4);
+  }
 
   ctx.restore();
 }
 
 function draw() {
-  ctx.fillStyle = '#222';
+  ctx.fillStyle = '#1a1a1a';
   ctx.fillRect(0, 0, W, H);
   ctx.save();
   ctx.scale(dpr, dpr);
@@ -290,42 +547,39 @@ function draw() {
   const startTy = Math.max(0, Math.floor(cam.y / TILE));
   const endTy = Math.min(MAP_H, Math.ceil((cam.y + CSSH) / TILE));
 
+  // Карта
   for (let ty = startTy; ty < endTy; ty++) {
     for (let tx = startTx; tx < endTx; tx++) {
       const t = tileAt(tx, ty);
       const sx = Math.floor(tx * TILE - cam.x);
       const sy = Math.floor(ty * TILE - cam.y);
       
-      if (t === 0) {
+      if (t === 0) { // Дорога
         ctx.fillStyle = '#2a2a2a';
         ctx.fillRect(sx, sy, TILE, TILE);
-        if (tx % 10 === 0) {
-          ctx.fillStyle = '#e6d64b';
-          ctx.fillRect(sx + TILE/2 - 2, sy, 4, TILE/2);
-        }
-        if (ty % 10 === 0) {
-          ctx.fillStyle = '#e6d64b';
-          ctx.fillRect(sx, sy + TILE/2 - 2, TILE/2, 4);
-        }
-      } else if (t === 2) {
+        if (tx % 10 === 0) { ctx.fillStyle = '#e6d64b'; ctx.fillRect(sx + TILE/2 - 2, sy, 4, TILE/2); }
+        if (ty % 10 === 0) { ctx.fillStyle = '#e6d64b'; ctx.fillRect(sx, sy + TILE/2 - 2, TILE/2, 4); }
+      } else if (t === 2) { // Тротуар
         ctx.fillStyle = '#555';
         ctx.fillRect(sx, sy, TILE, TILE);
         ctx.strokeStyle = '#444';
         ctx.strokeRect(sx, sy, TILE, TILE);
-      } else {
+      } else { // Здание
         ctx.fillStyle = '#111';
-        ctx.fillRect(sx + 4, sy + 4, TILE, TILE);
-        ctx.fillStyle = '#4a3b2c';
+        ctx.fillRect(sx + 6, sy + 6, TILE, TILE); // Тень
+        ctx.fillStyle = '#3d2f22';
         ctx.fillRect(sx, sy, TILE, TILE);
-        ctx.fillStyle = '#33281e';
-        ctx.fillRect(sx + 4, sy + 4, TILE - 8, TILE - 8);
-        ctx.fillStyle = ((tx * 7 + ty * 13) % 5 === 0) ? '#ffe9a0' : '#222'; 
+        ctx.fillStyle = '#2b2017';
+        ctx.fillRect(sx + 5, sy + 5, TILE - 10, TILE - 10); // Крыша
+        // Окна
+        ctx.fillStyle = ((tx * 7 + ty * 13) % 5 === 0) ? '#ffe9a0' : '#111'; 
         ctx.fillRect(sx + 10, sy + 10, 6, 6);
         ctx.fillRect(sx + 24, sy + 24, 6, 6);
       }
     }
   }
 
+  // Деньги
   if (loots) {
     for (const l of loots) {
       const sx = l.x - cam.x, sy = l.y - cam.y;
@@ -337,108 +591,103 @@ function draw() {
     }
   }
 
+  // NPC (Пешеходы)
+  for(const npc of npcs) {
+    if(!npc.alive) continue;
+    const sx = npc.x - cam.x, sy = npc.y - cam.y;
+    if (sx < -30 || sy < -30 || sx > CSSW+30 || sy > CSSH+30) continue;
+    ctx.font = '24px Arial';
+    ctx.fillText('🚶', sx, sy);
+  }
+
+  // Машины
   for (const car of cars) {
     if (car.occupied && car.id !== me.carId) continue;
     const sx = car.x - cam.x, sy = car.y - cam.y;
-    if (sx < -60 || sy < -60 || sx > CSSW+60 || sy > CSSH+60) continue;
-    drawCar(sx, sy, car.color, car.id === me.carId);
+    if (sx < -80 || sy < -80 || sx > CSSW+80 || sy > CSSH+80) continue;
+    drawCar(sx, sy, car.color, car.id === me.carId, 0); // У машин пока нет поворота визуально, упрощаем
   }
 
+  // Другие игроки
   for (const p of players.values()) {
     const sx = p.x - cam.x, sy = p.y - cam.y;
-    if (sx < -60 || sy < -60 || sx > CSSW+60 || sy > CSSH+60) continue;
+    if (sx < -80 || sy < -80 || sx > CSSW+80 || sy > CSSH+80) continue;
     
     if (!p.inCar) {
-      drawPlayer(sx, sy, p.color, p.dir || 0);
+      drawPlayer(sx, sy, p.color, p.dir || 0, p.weapon);
     } else {
-      const car = cars.find(c => c.id === p.carId);
-      if (car) drawCar(sx, sy, car.color, false);
+      drawCar(sx, sy, '#fff', false, p.dir); // В машине
     }
     
     ctx.fillStyle = '#fff';
-    ctx.font = 'bold 11px monospace';
+    ctx.font = 'bold 12px Arial';
     ctx.textAlign = 'center';
-    ctx.fillText(p.name, sx, sy - 30);
+    ctx.fillText(p.name, sx, sy - 35);
     
-    const hpW = 30, hpX = sx - hpW/2, hpY = sy - 22;
-    ctx.fillStyle = '#f00';
-    ctx.fillRect(hpX, hpY, hpW, 4);
-    ctx.fillStyle = '#0f0';
-    ctx.fillRect(hpX, hpY, hpW * (p.hp / 100), 4);
+    // Полоска HP
+    const hpW = 34, hpX = sx - hpW/2, hpY = sy - 25;
+    ctx.fillStyle = '#000'; ctx.fillRect(hpX-2, hpY-2, hpW+4, 8);
+    ctx.fillStyle = '#f00'; ctx.fillRect(hpX, hpY, hpW, 4);
+    ctx.fillStyle = '#0f0'; ctx.fillRect(hpX, hpY, hpW * (p.hp / 100), 4);
   }
 
+  // Себя
   const msx = me.x - cam.x, msy = me.y - cam.y;
   if (!me.inCar) {
-    drawPlayer(msx, msy, me.color, me.dir);
+    drawPlayer(msx, msy, me.color, me.dir, me.weapon);
   } else {
-    const car = cars.find(c => c.id === me.carId);
-    if (car) drawCar(msx, msy, car.color, true);
+    drawCar(msx, msy, '#fff', true, me.dir);
   }
 
+  // Пули
   for (const b of bullets) {
     const sx = b.x - cam.x, sy = b.y - cam.y;
     ctx.fillStyle = '#ffea00';
-    ctx.beginPath();
-    ctx.arc(sx, sy, 3, 0, Math.PI*2);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(255, 234, 0, 0.5)';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(sx, sy);
-    ctx.lineTo(sx - b.dx * 0.02, sy - b.dy * 0.02);
-    ctx.stroke();
+    ctx.beginPath(); ctx.arc(sx, sy, 3, 0, Math.PI*2); ctx.fill();
+    ctx.strokeStyle = 'rgba(255, 234, 0, 0.5)'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(sx - b.dx * 0.02, sy - b.dy * 0.02); ctx.stroke();
   }
 
-  const mapSize = 100;
+  // Частицы (искры)
+  for (const p of particles) {
+    const sx = p.x - cam.x, sy = p.y - cam.y;
+    ctx.fillStyle = p.color;
+    ctx.globalAlpha = p.life * 2;
+    ctx.fillRect(sx-2, sy-2, 4, 4);
+    ctx.globalAlpha = 1;
+  }
+
+  // Радар
+  const mapSize = 110;
   const mapX = CSSW - mapSize - 15;
   const mapY = 15;
   
-  ctx.fillStyle = 'rgba(0,0,0,0.6)';
-  ctx.beginPath();
-  ctx.arc(mapX + mapSize/2, mapY + mapSize/2, mapSize/2, 0, Math.PI*2);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(255,255,255,0.3)';
-  ctx.lineWidth = 2;
-  ctx.stroke();
+  ctx.fillStyle = 'rgba(0,0,0,0.7)';
+  ctx.beginPath(); ctx.arc(mapX + mapSize/2, mapY + mapSize/2, mapSize/2, 0, Math.PI*2); ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,0.4)'; ctx.lineWidth = 3; ctx.stroke();
 
   ctx.save();
-  ctx.beginPath();
-  ctx.arc(mapX + mapSize/2, mapY + mapSize/2, mapSize/2 - 2, 0, Math.PI*2);
-  ctx.clip();
+  ctx.beginPath(); ctx.arc(mapX + mapSize/2, mapY + mapSize/2, mapSize/2 - 3, 0, Math.PI*2); ctx.clip();
 
   for (const p of players.values()) {
     const px = mapX + (p.x / (MAP_W * TILE)) * mapSize;
     const py = mapY + (p.y / (MAP_H * TILE)) * mapSize;
-    ctx.fillStyle = '#f00';
-    ctx.fillRect(px-2, py-2, 4, 4);
+    ctx.fillStyle = '#f00'; ctx.fillRect(px-3, py-3, 6, 6);
   }
   
   const myPx = mapX + (me.x / (MAP_W * TILE)) * mapSize;
   const myPy = mapY + (me.y / (MAP_H * TILE)) * mapSize;
-  ctx.fillStyle = '#fff';
-  ctx.beginPath();
-  ctx.arc(myPx, myPy, 4, 0, Math.PI*2);
-  ctx.fill();
-
-  if(loots) {
-    for(const l of loots) {
-      const lx = mapX + (l.x / (MAP_W * TILE)) * mapSize;
-      const ly = mapY + (l.y / (MAP_H * TILE)) * mapSize;
-      ctx.fillStyle = '#ff0';
-      ctx.fillRect(lx-1, ly-1, 2, 2);
-    }
-  }
-  ctx.restore();
+  ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(myPx, myPy, 5, 0, Math.PI*2); ctx.fill();
 
   ctx.restore();
+  ctx.restore();
 
+  // HUD
   document.getElementById('hud').innerHTML =
-    `<b>${me.name}</b><br>` +
-    `<span style="color:#0f0">HP: ${me.hp}</span> | ` +
-    `<span style="color:#ff4">K: ${me.kills}</span> | ` +
-    `<span style="color:#f44">D: ${me.deaths}</span><br>` +
-    `<span style="color:#0f0; font-size:16px;">💰 ${me.money} $</span><br>` +
-    `Онлайн: ${players.size + 1}`;
+    `<b>${me.name}</b> <span style="font-size:10px;color:#aaa">[${me.weapon === 'shotgun' ? 'Дробовик' : 'Пистолет'}]</span><br>` +
+    `<span style="color:#0f0">HP: ${me.hp}</span> | <span style="color:#ff4">Убийств: ${me.kills}</span> | <span style="color:#f44">Смертей: ${me.deaths}</span><br>` +
+    `<span style="color:#0f0; font-size:18px; font-weight:bold;">💰 ${me.money} $</span><br>` +
+    `<span style="font-size:11px; color:#aaa;">Онлайн: ${players.size + 1}</span>`;
 }
 
 function loop(now) {
