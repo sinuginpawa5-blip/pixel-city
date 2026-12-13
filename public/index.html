@@ -13,9 +13,7 @@
   #joystick { position:absolute; bottom:30px; left:30px; width:130px; height:130px; border-radius:50%; background: rgba(255,255,255,0.1); border:2px solid rgba(255,255,255,0.3); pointer-events:auto; }
   #knob { position:absolute; left:40px; top:40px; width:50px; height:50px; border-radius:50%; background: rgba(255,255,255,0.55); }
   #shoot { position:absolute; bottom:50px; right:30px; width:90px; height:90px; border-radius:50%; background: rgba(255,60,60,0.45); border:2px solid rgba(255,255,255,0.5); pointer-events:auto; display:flex; align-items:center; justify-content:center; color:#fff; font-weight:bold; }
-  #shoot:active { background: rgba(255,60,60,0.8); }
   #action { position:absolute; bottom:170px; right:50px; width:70px; height:70px; border-radius:50%; background: rgba(60,200,60,0.5); border:2px solid rgba(255,255,255,0.5); pointer-events:auto; display:flex; align-items:center; justify-content:center; color:#fff; font-weight:bold; font-size:11px; }
-  #action:active { background: rgba(60,200,60,0.8); }
   #hud { position:absolute; top:10px; left:10px; color:#fff; font-size:13px; text-shadow:1px 1px 2px #000; background: rgba(0,0,0,0.6); padding: 8px 12px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.2); }
 </style>
 </head>
@@ -28,6 +26,12 @@
   <div id="action">E</div>
 </div>
 <script>
+// ЛОВУШКА ОШИБОК
+window.onerror = function(msg, url, line) {
+  document.getElementById('hud').innerHTML = '<span style="color:red; font-size:16px;">ОШИБКА В КОДЕ:<br>' + msg + '<br>Строка: ' + line + '</span>';
+  return false;
+};
+
 const tg = window.Telegram?.WebApp;
 if (tg) { try { tg.ready(); tg.expand(); tg.disableVerticalSwipes?.(); } catch(e){} }
 const tgUser = tg?.initDataUnsafe?.user;
@@ -51,9 +55,9 @@ const TILE = 40, MAP_W = 100, MAP_H = 100;
 function tileAt(tx, ty) {
   if (tx < 0 || ty < 0 || tx >= MAP_W || ty >= MAP_H) return 1;
   const bx = tx % 10, by = ty % 10;
-  if (bx < 2 || by < 2) return 0; // 0 = Дорога
-  if (bx === 2 || by === 2 || bx === 9 || by === 9) return 2; // 2 = Тротуар
-  return 1; // 1 = Здание
+  if (bx < 2 || by < 2) return 0;
+  if (bx === 2 || by === 2 || bx === 9 || by === 9) return 2;
+  return 1;
 }
 function isBlocked(x, y, r) {
   return tileAt(Math.floor((x-r)/TILE), Math.floor((y-r)/TILE)) === 1 ||
@@ -218,24 +222,19 @@ function drawCar(x, y, color, isPlayer) {
   ctx.save();
   ctx.translate(x, y);
   
-  // Тень
   ctx.fillStyle = 'rgba(0,0,0,0.4)';
   ctx.fillRect(-w/2 + 4, -h/2 + 4, w, h);
   
-  // Кузов (вместо roundRect используем обычный прямоугольник, он работает везде)
   ctx.fillStyle = color;
   ctx.fillRect(-w/2, -h/2, w, h);
   
-  // Салон
   ctx.fillStyle = '#222';
   ctx.fillRect(-w/2 + 4, -h/2 + 8, w - 8, h - 16);
   
-  // Лобовое стекло
   ctx.fillStyle = '#88ccff';
   ctx.fillRect(-w/2 + 5, -h/2 + 2, w - 10, 6);
   ctx.fillRect(-w/2 + 5, h/2 - 8, w - 10, 6);
   
-  // Фары
   if (isPlayer) {
     ctx.fillStyle = '#ffff00';
     ctx.fillRect(-w/2 + 2, -h/2 + 2, 4, 4);
@@ -255,19 +254,16 @@ function drawPlayer(x, y, color, dir) {
 
   ctx.rotate(dir);
   
-  // Тело
   ctx.fillStyle = color;
   ctx.beginPath();
   ctx.arc(0, 0, 10, 0, Math.PI*2);
   ctx.fill();
   
-  // Голова
   ctx.fillStyle = '#ffcc99';
   ctx.beginPath();
   ctx.arc(4, 0, 5, 0, Math.PI*2);
   ctx.fill();
   
-  // Оружие
   ctx.fillStyle = '#333';
   ctx.fillRect(8, -2, 12, 4);
 
@@ -285,7 +281,6 @@ function draw() {
   const startTy = Math.max(0, Math.floor(cam.y / TILE));
   const endTy = Math.min(MAP_H, Math.ceil((cam.y + CSSH) / TILE));
 
-  // Отрисовка карты
   for (let ty = startTy; ty < endTy; ty++) {
     for (let tx = startTx; tx < endTx; tx++) {
       const t = tileAt(tx, ty);
@@ -293,10 +288,8 @@ function draw() {
       const sy = Math.floor(ty * TILE - cam.y);
       
       if (t === 0) {
-        // Дорога
         ctx.fillStyle = '#2a2a2a';
         ctx.fillRect(sx, sy, TILE, TILE);
-        // Разметка
         if (tx % 10 === 0) {
           ctx.fillStyle = '#e6d64b';
           ctx.fillRect(sx + TILE/2 - 2, sy, 4, TILE/2);
@@ -306,23 +299,17 @@ function draw() {
           ctx.fillRect(sx, sy + TILE/2 - 2, TILE/2, 4);
         }
       } else if (t === 2) {
-        // Тротуар
         ctx.fillStyle = '#555';
         ctx.fillRect(sx, sy, TILE, TILE);
         ctx.strokeStyle = '#444';
         ctx.strokeRect(sx, sy, TILE, TILE);
       } else {
-        // Здание
-        ctx.fillStyle = '#111'; // Тень
+        ctx.fillStyle = '#111';
         ctx.fillRect(sx + 4, sy + 4, TILE, TILE);
-        
-        ctx.fillStyle = '#4a3b2c'; // Стены
+        ctx.fillStyle = '#4a3b2c';
         ctx.fillRect(sx, sy, TILE, TILE);
-        
-        ctx.fillStyle = '#33281e'; // Крыша
+        ctx.fillStyle = '#33281e';
         ctx.fillRect(sx + 4, sy + 4, TILE - 8, TILE - 8);
-        
-        // Окна (детерминированные, чтобы не мигали)
         ctx.fillStyle = ((tx * 7 + ty * 13) % 5 === 0) ? '#ffe9a0' : '#222'; 
         ctx.fillRect(sx + 10, sy + 10, 6, 6);
         ctx.fillRect(sx + 24, sy + 24, 6, 6);
@@ -330,7 +317,6 @@ function draw() {
     }
   }
 
-  // Отрисовка денег
   if (loots) {
     for (const l of loots) {
       const sx = l.x - cam.x, sy = l.y - cam.y;
@@ -342,7 +328,6 @@ function draw() {
     }
   }
 
-  // Отрисовка машин
   for (const car of cars) {
     if (car.occupied && car.id !== me.carId) continue;
     const sx = car.x - cam.x, sy = car.y - cam.y;
@@ -350,7 +335,6 @@ function draw() {
     drawCar(sx, sy, car.color, car.id === me.carId);
   }
 
-  // Отрисовка других игроков
   for (const p of players.values()) {
     const sx = p.x - cam.x, sy = p.y - cam.y;
     if (sx < -60 || sy < -60 || sx > CSSW+60 || sy > CSSH+60) continue;
@@ -362,7 +346,6 @@ function draw() {
       if (car) drawCar(sx, sy, car.color, false);
     }
     
-    // Имя и HP над головой
     ctx.fillStyle = '#fff';
     ctx.font = 'bold 11px monospace';
     ctx.textAlign = 'center';
@@ -375,7 +358,6 @@ function draw() {
     ctx.fillRect(hpX, hpY, hpW * (p.hp / 100), 4);
   }
 
-  // Отрисовка себя
   const msx = me.x - cam.x, msy = me.y - cam.y;
   if (!me.inCar) {
     drawPlayer(msx, msy, me.color, me.dir);
@@ -384,14 +366,12 @@ function draw() {
     if (car) drawCar(msx, msy, car.color, true);
   }
 
-  // Отрисовка пуль
   for (const b of bullets) {
     const sx = b.x - cam.x, sy = b.y - cam.y;
     ctx.fillStyle = '#ffea00';
     ctx.beginPath();
     ctx.arc(sx, sy, 3, 0, Math.PI*2);
     ctx.fill();
-    // Трейсер (след от пули)
     ctx.strokeStyle = 'rgba(255, 234, 0, 0.5)';
     ctx.lineWidth = 2;
     ctx.beginPath();
@@ -400,7 +380,6 @@ function draw() {
     ctx.stroke();
   }
 
-  // --- МИНИ-КАРТА (Радар) ---
   const mapSize = 100;
   const mapX = CSSW - mapSize - 15;
   const mapY = 15;
@@ -444,7 +423,6 @@ function draw() {
 
   ctx.restore();
 
-  // HUD
   document.getElementById('hud').innerHTML =
     `<b>${me.name}</b><br>` +
     `<span style="color:#0f0">HP: ${me.hp}</span> | ` +
