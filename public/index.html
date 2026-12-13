@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Pixel City</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin:0; padding:0; overflow:hidden; background:#111; touch-action:none; height:100%; user-select:none; font-family: monospace; }
+  canvas { display:block; }
+  #ui { position: fixed; inset: 0; pointer-events: none; }
+  #joystick { position:absolute; bottom:30px; left:30px; width:130px; height:130px; border-radius:50%; background: rgba(255,255,255,0.1); border:2px solid rgba(255,255,255,0.3); pointer-events:auto; }
+  #knob { position:absolute; left:40px; top:40px; width:50px; height:50px; border-radius:50%; background: rgba(255,255,255,0.55); }
+  #shoot { position:absolute; bottom:50px; right:30px; width:90px; height:90px; border-radius:50%; background: rgba(255,60,60,0.45); border:2px solid rgba(255,255,255,0.5); pointer-events:auto; display:flex; align-items:center; justify-content:center; color:#fff; font-weight:bold; }
+  #shoot:active { background: rgba(255,60,60,0.8); }
+  #action { position:absolute; bottom:170px; right:50px; width:70px; height:70px; border-radius:50%; background: rgba(60,200,60,0.5); border:2px solid rgba(255,255,255,0.5); pointer-events:auto; display:flex; align-items:center; justify-content:center; color:#fff; font-weight:bold; font-size:11px; }
+  #action:active { background: rgba(60,200,60,0.8); }
+  #hud { position:absolute; top:10px; left:10px; color:#fff; font-size:13px; text-shadow:1px 1px 2px #000; white-space:pre; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="ui">
+  <div id="hud"></div>
+  <div id="joystick"><div id="knob"></div></div>
+  <div id="shoot">FIRE</div>
+  <div id="action">E</div>
+</div>
+<script>
+const tg = window.Telegram?.WebApp;
+if (tg) { try { tg.ready(); tg.expand(); tg.disableVerticalSwipes?.(); } catch(e){} }
+const tgUser = tg?.initDataUnsafe?.user;
+const tgName = tgUser ? (tgUser.username || tgUser.first_name || 'Player') : 'Player' + Math.floor(Math.random()*999);
+const randColor = '#' + Array.from({length:6}, () => Math.floor(Math.random()*16).toString(16)).join('');
+
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+const dpr = Math.min(window.devicePixelRatio || 1, 2);
+let W, H, CSSW, CSSH;
+function resize() {
+  CSSW = innerWidth; CSSH = innerHeight;
+  W = canvas.width = Math.floor(CSSW * dpr);
+  H = canvas.height = Math.floor(CSSH * dpr);
+  canvas.style.width = CSSW + 'px'; canvas.style.height = CSSH + 'px';
+  ctx.imageSmoothingEnabled = false;
+}
+addEventListener('resize', resize); resize();
+
+const TILE = 40, MAP_W = 100, MAP_H = 100;
+function tileAt(tx, ty) {
+  if (tx < 0 || ty < 0 || tx >= MAP_W || ty >= MAP_H) return 1;
+  const bx = tx % 10, by = ty % 10;
+  if (bx < 2 || by < 2) return 0;
+  return 1;
+}
+function isBlocked(x, y, r) {
+  return tileAt(Math.floor((x-r)/TILE), Math.floor((y-r)/TILE)) ||
+         tileAt(Math.floor((x+r)/TILE), Math.floor((y-r)/TILE)) ||
+         tileAt(Math.floor((x-r)/TILE), Math.floor((y+r)/TILE)) ||
+         tileAt(Math.floor((x+r)/TILE), Math.floor((y+r)/TILE));
+}
+
+const me = { id:null, x:20, y:20, r:12, color: randColor, name: tgName, inCar:false, carId:0, dir:0 };
+const players = new Map();
+let cars = [];
+const bullets = [];
+const cam = { x:0, y:0 };
+const input = { dx:0, dy:0, shoot:false };
+let actionQueue = 0;
+
+const joy = document.getElementById('joystick');
+const knob = document.getElementById('knob');
+let joyTouch = null;
+function handleJoy(e) {
+  const rect = joy.getBoundingClientRect();
+  const t = e.touches ? e.touches[0] : e;
+  let dx = t.clientX - (rect.left + rect.width/2);
+  let dy = t.clientY - (rect.top + rect.height/2);
+  const max = rect.width/2 - 25;
+  const len = Math.hypot(dx, dy);
+  if (len > max) { dx = dx/len*max; dy = dy/len*max; }
+  knob.style.transform = `translate(${dx}px, ${dy}px)`;
+  input.dx = dx / max; input.dy = dy / max;
+}
+joy.addEventListener('touchstart', e => { e.preventDefault(); joyTouch = e.touches[0].identifier; handleJoy(e); }, {passive:false});
+joy.addEventListener('touchmove', e => { if (joyTouch !== null) { e.preventDefault(); handleJoy(e); } }, {passive:false});
+joy.addEventListener('touchend', e => { e.preventDefault(); joyTouch = null; input.dx = 0; input.dy = 0; knob.style.transform = ''; }, {passive:false});
+joy.addEventListener('touchcancel', () => { joyTouch = null; input.dx = 0; input.dy = 0; knob.style.transform = ''; });
+
+document.getElementById('shoot').addEventListener('touchstart', e => { e.preventDefault(); input.shoot = true; }, {passive:false});
+document.getElementById('shoot').addEventListener('touchend', e => { e.preventDefault(); input.shoot = false; }, {passive:false});
+document.getElementById('shoot').addEventListener('touchcancel', () => { input.shoot = false; });
+document.getElementById('action').addEventListener('touchstart', e => { e.preventDefault(); actionQueue++; }, {passive:false});
+
+addEventListener('keydown', e => {
+  if (e.key==='w'||e.key==='ArrowUp') input.dy=-1;
+  if (e.key==='s'||e.key==='ArrowDown') input.dy=1;
+  if (e.key==='a'||e.key==='ArrowLeft') input.dx=-1;
+  if (e.key==='d'||e.key==='ArrowRight') input.dx=1;
+  if (e.key===' ') input.shoot=true;
+  if (e.key==='e'||e.key==='E') actionQueue++;
+});
+addEventListener('keyup', e => {
+  if (['w','s','a','d','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.key)) { input.dx=0; input.dy=0; }
+  if (e.key===' ') input.shoot=false;
+});
+
+let ws;
+function connect() {
+  const proto = location.protocol === 'https:' ? 'wss://' : 'ws://';
+  ws = new WebSocket(proto + location.host);
+  ws.onopen = () => ws.send(JSON.stringify({ type:'join', name: me.name, color: me.color }));
+  ws.onmessage = ev => {
+    const m = JSON.parse(ev.data);
+    if (m.type === 'init') {
+      me.id = m.id; cars = m.cars; players.clear();
+      m.players.forEach(p => { if (p.id !== me.id) players.set(p.id, p); });
+      const meOnServer = m.players.find(p => p.id === me.id);
+      if (meOnServer) { me.x = meOnServer.x; me.y = meOnServer.y; }
+    } else if (m.type === 'playerJoin') {
+      if (m.player.id !== me.id) players.set(m.player.id, m.player);
+    } else if (m.type === 'playerLeave') {
+      players.delete(m.id);
+    } else if (m.type === 'snapshot') {
+      cars = m.cars;
+      m.players.forEach(p => { if (p.id !== me.id) players.set(p.id, p); });
+    } else if (m.type === 'shoot') {
+      bullets.push({ x:m.x, y:m.y, dx:m.dx, dy:m.dy, life:1.5, from:m.id });
+    }
+  };
+  ws.onclose = () => setTimeout(connect, 2000);
+}
+connect();
+
+let shootCooldown = 0, lastSend = 0, last = performance.now();
+
+function update(dt) {
+  const speed = me.inCar ? 420 : 200;
+  if (input.dx || input.dy) {
+    const len = Math.hypot(input.dx, input.dy);
+    const vx = (input.dx/len) * speed * dt;
+    const vy = (input.dy/len) * speed * dt;
+    me.dir = Math.atan2(input.dy, input.dx);
+    if (!isBlocked(me.x+vx, me.y, me.r)) me.x += vx;
+    if (!isBlocked(me.x, me.y+vy, me.r)) me.y += vy;
+  }
+
+  while (actionQueue > 0) {
+    actionQueue--;
+    if (me.inCar) {
+      const car = cars.find(c => c.id === me.carId);
+      if (car) { me.x = car.x + 35; me.y = car.y; ws?.send(JSON.stringify({type:'carUpdate', carId:car.id, x:car.x, y:car.y, occupied:false})); }
+      me.inCar = false; me.carId = 0;
+    } else {
+      const near = cars.find(c => !c.occupied && Math.hypot(c.x-me.x, c.y-me.y) < 75);
+      if (near) { me.inCar = true; me.carId = near.id; }
+    }
+  }
+
+  if (me.inCar) {
+    const car = cars.find(c => c.id === me.carId);
+    if (car) {
+      car.x = me.x; car.y = me.y;
+      ws?.send(JSON.stringify({type:'carUpdate', carId:car.id, x:me.x, y:me.y, occupied:true}));
+    }
+  }
+
+  shootCooldown -= dt;
+  if (input.shoot && shootCooldown <= 0) {
+    shootCooldown = 0.22;
+    const bx = me.x + Math.cos(me.dir) * 20;
+    const by = me.y + Math.sin(me.dir) * 20;
+    bullets.push({ x:bx, y:by, dx:Math.cos(me.dir)*650, dy:Math.sin(me.dir)*650, life:1.2, from:me.id });
+    ws?.send(JSON.stringify({ type:'shoot', x:bx, y:by, dx:Math.cos(me.dir)*650, dy:Math.sin(me.dir)*650 }));
+  }
+
+  for (let i = bullets.length - 1; i >= 0; i--) {
+    const b = bullets[i];
+    b.x += b.dx * dt; b.y += b.dy * dt; b.life -= dt;
+    if (b.life <= 0 || isBlocked(b.x, b.y, 2)) bullets.splice(i, 1);
+  }
+
+  cam.x = me.x - CSSW/2;
+  cam.y = me.y - CSSH/2;
+
+  const now = performance.now();
+  if (now - lastSend > 50) {
+    lastSend = now;
+    ws?.send(JSON.stringify({ type:'state', x:me.x, y:me.y, inCar:me.inCar, carId:me.carId }));
+  }
+}
+
+function draw() {
+  ctx.fillStyle = '#1a1a1a';
+  ctx.fillRect(0, 0, W, H);
+  ctx.save();
+  ctx.scale(dpr, dpr);
+
+  const startTx = Math.max(0, Math.floor(cam.x / TILE));
+  const endTx = Math.min(MAP_W, Math.ceil((cam.x + CSSW) / TILE));
+  const startTy = Math.max(0, Math.floor(cam.y / TILE));
+  const endTy = Math.min(MAP_H, Math.ceil((cam.y + CSSH) / TILE));
+
+  for (let ty = startTy; ty < endTy; ty++) {
+    for (let tx = startTx; tx < endTx; tx++) {
+      const t = tileAt(tx, ty);
+      const sx = Math.floor(tx * TILE - cam.x);
+      const sy = Math.floor(ty * TILE - cam.y);
+      if (t === 0) {
+        ctx.fillStyle = '#3a3a3a';
+        ctx.fillRect(sx, sy, TILE, TILE);
+        if (tx % 10 === 0 || ty % 10 === 0) {
+          ctx.fillStyle = '#6a6a6a';
+          if (tx % 10 === 0) ctx.fillRect(sx + TILE/2 - 2, sy, 4, TILE);
+          if (ty % 10 === 0) ctx.fillRect(sx, sy + TILE/2 - 2, TILE, 4);
+        }
+      } else {
+        ctx.fillStyle = '#3d2f22';
+        ctx.fillRect(sx, sy, TILE, TILE);
+        ctx.fillStyle = '#54402e';
+        ctx.fillRect(sx + 2, sy + 2, TILE - 4, TILE - 4);
+        if (tx % 3 === 0 && ty % 3 === 0) {
+          ctx.fillStyle = '#ffe9a0';
+          ctx.fillRect(sx + 12, sy + 12, 10, 10);
+        }
+      }
+    }
+  }
+
+  for (const car of cars) {
+    if (car.occupied && car.id !== me.carId) continue;
+    const sx = car.x - cam.x, sy = car.y - cam.y;
+    if (sx < -60 || sy < -60 || sx > CSSW+60 || sy > CSSH+60) continue;
+    ctx.fillStyle = car.color;
+    ctx.fillRect(sx-22, sy-14, 44, 28);
+    ctx.fillStyle = '#1a1a1a';
+    ctx.fillRect(sx-16, sy-10, 32, 20);
+    ctx.fillStyle = '#9df';
+    ctx.fillRect(sx-12, sy-6, 24, 12);
+  }
+
+  for (const p of players.values()) {
+    const sx = p.x - cam.x, sy = p.y - cam.y;
+    if (sx < -60 || sy < -60 || sx > CSSW+60 || sy > CSSH+60) continue;
+    if (!p.inCar) {
+      ctx.fillStyle = p.color;
+      ctx.fillRect(sx-12, sy-12, 24, 24);
+      ctx.fillStyle = '#000';
+      ctx.fillRect(sx-5, sy-5, 10, 10);
+    }
+    ctx.fillStyle = '#fff';
+    ctx.font = '11px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText(p.name, sx, sy-18);
+  }
+
+  const msx = me.x - cam.x, msy = me.y - cam.y;
+  if (!me.inCar) {
+    ctx.fillStyle = me.color;
+    ctx.fillRect(msx-12, msy-12, 24, 24);
+    ctx.fillStyle = '#000';
+    ctx.fillRect(msx + Math.cos(me.dir)*5 - 3, msy + Math.sin(me.dir)*5 - 3, 6, 6);
+  }
+
+  for (const b of bullets) {
+    const sx = b.x - cam.x, sy = b.y - cam.y;
+    ctx.fillStyle = '#ffe44a';
+    ctx.fillRect(sx-3, sy-3, 6, 6);
+  }
+
+  ctx.restore();
+
+  document.getElementById('hud').textContent =
+    `Игроков онлайн: ${players.size + 1}\n` +
+    `Режим: ${me.inCar ? 'В МАШИНЕ' : 'ПЕШКОМ'}\n` +
+    `Позиция: ${Math.round(me.x)}, ${Math.round(me.y)}\n` +
+    `Имя: ${me.name}`;
+}
+
+function loop(now) {
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  update(dt);
+  draw();
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
