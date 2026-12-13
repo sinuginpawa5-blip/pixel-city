@@ -16,7 +16,7 @@
   #shoot:active { background: rgba(255,60,60,0.8); }
   #action { position:absolute; bottom:170px; right:50px; width:70px; height:70px; border-radius:50%; background: rgba(60,200,60,0.5); border:2px solid rgba(255,255,255,0.5); pointer-events:auto; display:flex; align-items:center; justify-content:center; color:#fff; font-weight:bold; font-size:11px; }
   #action:active { background: rgba(60,200,60,0.8); }
-  #hud { position:absolute; top:10px; left:10px; color:#fff; font-size:14px; text-shadow:1px 1px 3px #000; white-space:pre; background: rgba(0,0,0,0.4); padding: 8px; border-radius: 8px; }
+  #hud { position:absolute; top:10px; left:10px; color:#fff; font-size:13px; text-shadow:1px 1px 2px #000; background: rgba(0,0,0,0.6); padding: 8px 12px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.2); }
 </style>
 </head>
 <body>
@@ -51,21 +51,23 @@ const TILE = 40, MAP_W = 100, MAP_H = 100;
 function tileAt(tx, ty) {
   if (tx < 0 || ty < 0 || tx >= MAP_W || ty >= MAP_H) return 1;
   const bx = tx % 10, by = ty % 10;
-  if (bx < 2 || by < 2) return 0;
-  return 1;
+  if (bx < 2 || by < 2) return 0; // 0 = Дорога
+  if (bx === 2 || by === 2 || bx === 9 || by === 9) return 2; // 2 = Тротуар
+  return 1; // 1 = Здание
 }
 function isBlocked(x, y, r) {
-  return tileAt(Math.floor((x-r)/TILE), Math.floor((y-r)/TILE)) ||
-         tileAt(Math.floor((x+r)/TILE), Math.floor((y-r)/TILE)) ||
-         tileAt(Math.floor((x-r)/TILE), Math.floor((y+r)/TILE)) ||
-         tileAt(Math.floor((x+r)/TILE), Math.floor((y+r)/TILE));
+  return tileAt(Math.floor((x-r)/TILE), Math.floor((y-r)/TILE)) === 1 ||
+         tileAt(Math.floor((x+r)/TILE), Math.floor((y-r)/TILE)) === 1 ||
+         tileAt(Math.floor((x-r)/TILE), Math.floor((y+r)/TILE)) === 1 ||
+         tileAt(Math.floor((x+r)/TILE), Math.floor((y+r)/TILE)) === 1;
 }
 
-const me = { id:null, x:20, y:20, r:12, color: randColor, name: tgName, inCar:false, carId:0, dir:0, hp: 100, kills: 0, deaths: 0 };
+const me = { id:null, x:20, y:20, r:12, color: randColor, name: tgName, inCar:false, carId:0, dir:0, hp: 100, kills: 0, deaths: 0, money: 0 };
 const players = new Map();
 let cars = [];
+let loots = [];
 const bullets = [];
-const cam = { x:0, y:0 };
+const cam = { x:0, y:0, targetX:0, targetY:0 };
 const input = { dx:0, dy:0, shoot:false };
 let actionQueue = 0;
 
@@ -102,9 +104,10 @@ function connect() {
     const m = JSON.parse(ev.data);
     if (m.type === 'init') {
       me.id = m.id; cars = m.cars; players.clear();
+      if(m.loots) loots = m.loots;
       m.players.forEach(p => { if (p.id !== me.id) players.set(p.id, p); });
       const meOnServer = m.players.find(p => p.id === me.id);
-      if (meOnServer) { me.x = meOnServer.x; me.y = meOnServer.y; me.hp = meOnServer.hp; me.kills = meOnServer.kills; me.deaths = meOnServer.deaths; }
+      if (meOnServer) { me.x = meOnServer.x; me.y = meOnServer.y; me.hp = meOnServer.hp; }
     } else if (m.type === 'playerJoin') {
       if (m.player.id !== me.id) players.set(m.player.id, m.player);
     } else if (m.type === 'playerLeave') {
@@ -112,24 +115,19 @@ function connect() {
     } else if (m.type === 'snapshot') {
       cars = m.cars;
       m.players.forEach(p => { 
-        if (p.id !== me.id) {
-          players.set(p.id, p);
-        } else {
-          me.hp = p.hp; me.kills = p.kills; me.deaths = p.deaths;
-        }
+        if (p.id !== me.id) players.set(p.id, p);
+        else { me.hp = p.hp; me.kills = p.kills; me.deaths = p.deaths; me.money = p.money; }
       });
     } else if (m.type === 'shoot') {
       bullets.push({ x:m.x, y:m.y, dx:m.dx, dy:m.dy, life:1.5, from:m.id });
+    } else if (m.type === 'syncLoot' && loots) {
+      const l = loots.find(loot => loot.id === m.id);
+      if (l) { l.x = m.x; l.y = m.y; }
     } else if (m.type === 'syncStats') {
-      if (m.id === me.id) { me.hp = m.hp; me.kills = m.kills; me.deaths = m.deaths; }
-      else {
-        const p = players.get(m.id); if (p) { p.hp = m.hp; p.kills = m.kills; p.deaths = m.deaths; }
-      }
+      if (m.id === me.id) { me.hp = m.hp; me.kills = m.kills; me.deaths = m.deaths; me.money = m.money; }
     } else if (m.type === 'respawn') {
       if (m.id === me.id) { me.x = m.x; me.y = m.y; bullets.length = 0; }
-      else {
-        const p = players.get(m.id); if (p) { p.x = m.x; p.y = m.y; }
-      }
+      else { const p = players.get(m.id); if (p) { p.x = m.x; p.y = m.y; } }
     }
   };
   ws.onclose = () => setTimeout(connect, 2000);
@@ -139,7 +137,7 @@ connect();
 let shootCooldown = 0, lastSend = 0, last = performance.now();
 
 function update(dt) {
-  const speed = me.inCar ? 420 : 200;
+  const speed = me.inCar ? 450 : 220;
   if (input.dx || input.dy) {
     const len = Math.hypot(input.dx, input.dy);
     const vx = (input.dx/len) * speed * dt;
@@ -153,10 +151,7 @@ function update(dt) {
     actionQueue--;
     if (me.inCar) {
       const car = cars.find(c => c.id === me.carId);
-      if (car) { 
-        me.x = car.x + 35; me.y = car.y; 
-        if (ws && ws.readyState === 1) ws.send(JSON.stringify({type:'carUpdate', carId:car.id, x:car.x, y:car.y, occupied:false})); 
-      }
+      if (car) { me.x = car.x + 35; me.y = car.y; ws.send(JSON.stringify({type:'carUpdate', carId:car.id, x:car.x, y:car.y, occupied:false})); }
       me.inCar = false; me.carId = 0;
     } else {
       const near = cars.find(c => !c.occupied && Math.hypot(c.x-me.x, c.y-me.y) < 75);
@@ -168,50 +163,126 @@ function update(dt) {
     const car = cars.find(c => c.id === me.carId);
     if (car) {
       car.x = me.x; car.y = me.y;
-      if (ws && ws.readyState === 1) ws.send(JSON.stringify({type:'carUpdate', carId:car.id, x:me.x, y:me.y, occupied:true}));
+      ws.send(JSON.stringify({type:'carUpdate', carId:car.id, x:me.x, y:me.y, occupied:true}));
+    }
+  }
+
+  // Сбор денег
+  if (loots) {
+    for (let i = 0; i < loots.length; i++) {
+      const l = loots[i];
+      if (Math.hypot(me.x - l.x, me.y - l.y) < 40) {
+        ws.send(JSON.stringify({ type: 'collect', lootId: l.id }));
+        break; // Собираем по одному за кадр
+      }
     }
   }
 
   shootCooldown -= dt;
   if (input.shoot && shootCooldown <= 0) {
-    shootCooldown = 0.3;
+    shootCooldown = 0.25;
     const bx = me.x + Math.cos(me.dir) * 20;
     const by = me.y + Math.sin(me.dir) * 20;
-    bullets.push({ x:bx, y:by, dx:Math.cos(me.dir)*650, dy:Math.sin(me.dir)*650, life:1.2, from:me.id });
-    if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type:'shoot', x:bx, y:by, dx:Math.cos(me.dir)*650, dy:Math.sin(me.dir)*650 }));
+    bullets.push({ x:bx, y:by, dx:Math.cos(me.dir)*700, dy:Math.sin(me.dir)*700, life:1.2, from:me.id });
+    ws.send(JSON.stringify({ type:'shoot', x:bx, y:by, dx:Math.cos(me.dir)*700, dy:Math.sin(me.dir)*700 }));
   }
 
-  // Проверка попадания пуль в других игроков
   for (let i = bullets.length - 1; i >= 0; i--) {
     const b = bullets[i];
     b.x += b.dx * dt; b.y += b.dy * dt; b.life -= dt;
-    
     let hit = false;
     if (b.from === me.id) {
       for (const p of players.values()) {
         if (!p.inCar && Math.hypot(b.x - p.x, b.y - p.y) < 20) {
-          if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: 'hit', victim: p.id }));
-          hit = true;
-          break;
+          ws.send(JSON.stringify({ type: 'hit', victim: p.id }));
+          hit = true; break;
         }
       }
     }
-    
     if (hit || b.life <= 0 || isBlocked(b.x, b.y, 2)) bullets.splice(i, 1);
   }
 
-  cam.x = me.x - CSSW/2;
-  cam.y = me.y - CSSH/2;
+  // Плавная камера
+  cam.targetX = me.x - CSSW/2;
+  cam.targetY = me.y - CSSH/2;
+  cam.x += (cam.targetX - cam.x) * 10 * dt;
+  cam.y += (cam.targetY - cam.y) * 10 * dt;
 
   const now = performance.now();
   if (now - lastSend > 50) {
     lastSend = now;
-    if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type:'state', x:me.x, y:me.y, inCar:me.inCar, carId:me.carId }));
+    ws.send(JSON.stringify({ type:'state', x:me.x, y:me.y, inCar:me.inCar, carId:me.carId }));
   }
 }
 
+// Функция для отрисовки машины (вид сверху)
+function drawCar(x, y, color, isPlayer) {
+  const w = 24, h = 44;
+  ctx.save();
+  ctx.translate(x, y);
+  
+  // Тень
+  ctx.fillStyle = 'rgba(0,0,0,0.4)';
+  ctx.fillRect(-w/2 + 4, -h/2 + 4, w, h);
+  
+  // Кузов
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.roundRect(-w/2, -h/2, w, h, 6);
+  ctx.fill();
+  
+  // Крыша/Салон
+  ctx.fillStyle = '#222';
+  ctx.fillRect(-w/2 + 4, -h/2 + 8, w - 8, h - 16);
+  
+  // Лобовое стекло
+  ctx.fillStyle = '#88ccff';
+  ctx.fillRect(-w/2 + 5, -h/2 + 2, w - 10, 6);
+  ctx.fillRect(-w/2 + 5, h/2 - 8, w - 10, 6);
+  
+  // Фары (если это игрок)
+  if (isPlayer) {
+    ctx.fillStyle = '#ffff00';
+    ctx.fillRect(-w/2 + 2, -h/2 + 2, 4, 4);
+    ctx.fillRect(w/2 - 6, -h/2 + 2, 4, 4);
+  }
+  ctx.restore();
+}
+
+// Функция для отрисовки человечка (вид сверху)
+function drawPlayer(x, y, color, dir) {
+  ctx.save();
+  ctx.translate(x, y);
+  
+  // Тень
+  ctx.fillStyle = 'rgba(0,0,0,0.4)';
+  ctx.beginPath();
+  ctx.ellipse(2, 2, 12, 12, 0, 0, Math.PI*2);
+  ctx.fill();
+
+  ctx.rotate(dir);
+  
+  // Тело
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.arc(0, 0, 10, 0, Math.PI*2);
+  ctx.fill();
+  
+  // Голова (смотрит вправо)
+  ctx.fillStyle = '#ffcc99';
+  ctx.beginPath();
+  ctx.arc(4, 0, 5, 0, Math.PI*2);
+  ctx.fill();
+  
+  // Оружие
+  ctx.fillStyle = '#333';
+  ctx.fillRect(8, -2, 12, 4);
+
+  ctx.restore();
+}
+
 function draw() {
-  ctx.fillStyle = '#1a1a1a';
+  ctx.fillStyle = '#222';
   ctx.fillRect(0, 0, W, H);
   ctx.save();
   ctx.scale(dpr, dpr);
@@ -221,82 +292,165 @@ function draw() {
   const startTy = Math.max(0, Math.floor(cam.y / TILE));
   const endTy = Math.min(MAP_H, Math.ceil((cam.y + CSSH) / TILE));
 
+  // Отрисовка карты
   for (let ty = startTy; ty < endTy; ty++) {
     for (let tx = startTx; tx < endTx; tx++) {
       const t = tileAt(tx, ty);
       const sx = Math.floor(tx * TILE - cam.x);
       const sy = Math.floor(ty * TILE - cam.y);
+      
       if (t === 0) {
-        ctx.fillStyle = '#3a3a3a';
+        // Дорога
+        ctx.fillStyle = '#2a2a2a';
         ctx.fillRect(sx, sy, TILE, TILE);
-        if (tx % 10 === 0 || ty % 10 === 0) {
-          ctx.fillStyle = '#6a6a6a';
-          if (tx % 10 === 0) ctx.fillRect(sx + TILE/2 - 2, sy, 4, TILE);
-          if (ty % 10 === 0) ctx.fillRect(sx, sy + TILE/2 - 2, TILE, 4);
+        // Разметка
+        if (tx % 10 === 0) {
+          ctx.fillStyle = '#e6d64b';
+          ctx.fillRect(sx + TILE/2 - 2, sy, 4, TILE/2);
         }
+        if (ty % 10 === 0) {
+          ctx.fillStyle = '#e6d64b';
+          ctx.fillRect(sx, sy + TILE/2 - 2, TILE/2, 4);
+        }
+      } else if (t === 2) {
+        // Тротуар
+        ctx.fillStyle = '#555';
+        ctx.fillRect(sx, sy, TILE, TILE);
+        ctx.strokeStyle = '#444';
+        ctx.strokeRect(sx, sy, TILE, TILE);
       } else {
-        ctx.fillStyle = '#3d2f22';
+        // Здание (с эффектом 3D и тенью)
+        ctx.fillStyle = '#111'; // Тень здания
+        ctx.fillRect(sx + 4, sy + 4, TILE, TILE);
+        
+        ctx.fillStyle = '#4a3b2c'; // Стены
         ctx.fillRect(sx, sy, TILE, TILE);
-        ctx.fillStyle = '#54402e';
-        ctx.fillRect(sx + 2, sy + 2, TILE - 4, TILE - 4);
-        if (tx % 3 === 0 && ty % 3 === 0) {
-          ctx.fillStyle = '#ffe9a0';
-          ctx.fillRect(sx + 12, sy + 12, 10, 10);
-        }
+        
+        ctx.fillStyle = '#33281e'; // Крыша
+        ctx.fillRect(sx + 4, sy + 4, TILE - 8, TILE - 8);
+        
+        // Окна
+        ctx.fillStyle = Math.random() > 0.5 ? '#ffe9a0' : '#222'; 
+        ctx.fillRect(sx + 10, sy + 10, 6, 6);
+        ctx.fillRect(sx + 24, sy + 24, 6, 6);
       }
     }
   }
 
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
+  // Отрисовка денег
+  if (loots) {
+    for (const l of loots) {
+      const sx = l.x - cam.x, sy = l.y - cam.y;
+      if (sx < -30 || sy < -30 || sx > CSSW+30 || sy > CSSH+30) continue;
+      ctx.font = '28px Arial';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('💰', sx, sy);
+    }
+  }
 
-  // Рисуем машины
+  // Отрисовка машин
   for (const car of cars) {
     if (car.occupied && car.id !== me.carId) continue;
     const sx = car.x - cam.x, sy = car.y - cam.y;
     if (sx < -60 || sy < -60 || sx > CSSW+60 || sy > CSSH+60) continue;
-    ctx.font = '36px Arial';
-    ctx.fillText('🚗', sx, sy);
+    drawCar(sx, sy, car.color, car.id === me.carId);
   }
 
-  // Рисуем других игроков
+  // Отрисовка других игроков
   for (const p of players.values()) {
     const sx = p.x - cam.x, sy = p.y - cam.y;
     if (sx < -60 || sy < -60 || sx > CSSW+60 || sy > CSSH+60) continue;
     
     if (!p.inCar) {
-      ctx.font = '32px Arial';
-      ctx.fillText('🧍', sx, sy);
+      drawPlayer(sx, sy, p.color, p.dir || 0);
+    } else {
+      const car = cars.find(c => c.id === p.carId);
+      if (car) drawCar(sx, sy, car.color, false);
     }
     
     // Имя и HP над головой
     ctx.fillStyle = '#fff';
-    ctx.font = 'bold 12px monospace';
+    ctx.font = 'bold 11px monospace';
+    ctx.textAlign = 'center';
     ctx.fillText(p.name, sx, sy - 30);
     
-    // Полоска HP
-    const hpW = 30;
-    const hpX = sx - hpW/2;
-    const hpY = sy - 22;
+    const hpW = 30, hpX = sx - hpW/2, hpY = sy - 22;
     ctx.fillStyle = '#f00';
     ctx.fillRect(hpX, hpY, hpW, 4);
     ctx.fillStyle = '#0f0';
     ctx.fillRect(hpX, hpY, hpW * (p.hp / 100), 4);
   }
 
-  // Рисуем себя
+  // Отрисовка себя
   const msx = me.x - cam.x, msy = me.y - cam.y;
   if (!me.inCar) {
-    ctx.font = '32px Arial';
-    ctx.fillText('🧍', msx, msy);
+    drawPlayer(msx, msy, me.color, me.dir);
+  } else {
+    const car = cars.find(c => c.id === me.carId);
+    if (car) drawCar(msx, msy, car.color, true);
   }
 
-  // Рисуем пули
+  // Отрисовка пуль
   for (const b of bullets) {
     const sx = b.x - cam.x, sy = b.y - cam.y;
-    ctx.font = '16px Arial';
-    ctx.fillText('💥', sx, sy);
+    ctx.fillStyle = '#ffea00';
+    ctx.beginPath();
+    ctx.arc(sx, sy, 3, 0, Math.PI*2);
+    ctx.fill();
+    // Трейсер (след от пули)
+    ctx.strokeStyle = 'rgba(255, 234, 0, 0.5)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(sx, sy);
+    ctx.lineTo(sx - b.dx * 0.02, sy - b.dy * 0.02);
+    ctx.stroke();
   }
+
+  // --- МИНИ-КАРТА (Радар) ---
+  const mapSize = 100;
+  const mapX = CSSW - mapSize - 15;
+  const mapY = 15;
+  
+  ctx.fillStyle = 'rgba(0,0,0,0.6)';
+  ctx.beginPath();
+  ctx.arc(mapX + mapSize/2, mapY + mapSize/2, mapSize/2, 0, Math.PI*2);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,0.3)';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(mapX + mapSize/2, mapY + mapSize/2, mapSize/2 - 2, 0, Math.PI*2);
+  ctx.clip();
+
+  // Точки игроков на радаре
+  for (const p of players.values()) {
+    const px = mapX + (p.x / (MAP_W * TILE)) * mapSize;
+    const py = mapY + (p.y / (MAP_H * TILE)) * mapSize;
+    ctx.fillStyle = '#f00'; // Враги красные
+    ctx.fillRect(px-2, py-2, 4, 4);
+  }
+  
+  // Свой маркер (белый)
+  const myPx = mapX + (me.x / (MAP_W * TILE)) * mapSize;
+  const myPy = mapY + (me.y / (MAP_H * TILE)) * mapSize;
+  ctx.fillStyle = '#fff';
+  ctx.beginPath();
+  ctx.arc(myPx, myPy, 4, 0, Math.PI*2);
+  ctx.fill();
+
+  // Деньги на радаре
+  if(loots) {
+    for(const l of loots) {
+      const lx = mapX + (l.x / (MAP_W * TILE)) * mapSize;
+      const ly = mapY + (l.y / (MAP_H * TILE)) * mapSize;
+      ctx.fillStyle = '#ff0';
+      ctx.fillRect(lx-1, ly-1, 2, 2);
+    }
+  }
+  ctx.restore();
 
   ctx.restore();
 
@@ -304,9 +458,10 @@ function draw() {
   document.getElementById('hud').innerHTML =
     `<b>${me.name}</b><br>` +
     `<span style="color:#0f0">HP: ${me.hp}</span> | ` +
-    `<span style="color:#ff4">Убийств: ${me.kills}</span> | ` +
-    `<span style="color:#f44">Смертей: ${me.deaths}</span><br>` +
-    `Онлайн: ${players.size + 1} | ${me.inCar ? 'В МАШИНЕ 🚗' : 'ПЕШКОМ 🚶'}`;
+    `<span style="color:#ff4">K: ${me.kills}</span> | ` +
+    `<span style="color:#f44">D: ${me.deaths}</span><br>` +
+    `<span style="color:#0f0; font-size:16px;">💰 ${me.money} $</span><br>` +
+    `Онлайн: ${players.size + 1}`;
 }
 
 function loop(now) {
