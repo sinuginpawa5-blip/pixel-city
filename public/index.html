@@ -167,13 +167,12 @@ function update(dt) {
     }
   }
 
-  // Сбор денег
   if (loots) {
     for (let i = 0; i < loots.length; i++) {
       const l = loots[i];
       if (Math.hypot(me.x - l.x, me.y - l.y) < 40) {
         ws.send(JSON.stringify({ type: 'collect', lootId: l.id }));
-        break; // Собираем по одному за кадр
+        break;
       }
     }
   }
@@ -202,7 +201,6 @@ function update(dt) {
     if (hit || b.life <= 0 || isBlocked(b.x, b.y, 2)) bullets.splice(i, 1);
   }
 
-  // Плавная камера
   cam.targetX = me.x - CSSW/2;
   cam.targetY = me.y - CSSH/2;
   cam.x += (cam.targetX - cam.x) * 10 * dt;
@@ -215,7 +213,6 @@ function update(dt) {
   }
 }
 
-// Функция для отрисовки машины (вид сверху)
 function drawCar(x, y, color, isPlayer) {
   const w = 24, h = 44;
   ctx.save();
@@ -225,13 +222,11 @@ function drawCar(x, y, color, isPlayer) {
   ctx.fillStyle = 'rgba(0,0,0,0.4)';
   ctx.fillRect(-w/2 + 4, -h/2 + 4, w, h);
   
-  // Кузов
+  // Кузов (вместо roundRect используем обычный прямоугольник, он работает везде)
   ctx.fillStyle = color;
-  ctx.beginPath();
-  ctx.roundRect(-w/2, -h/2, w, h, 6);
-  ctx.fill();
+  ctx.fillRect(-w/2, -h/2, w, h);
   
-  // Крыша/Салон
+  // Салон
   ctx.fillStyle = '#222';
   ctx.fillRect(-w/2 + 4, -h/2 + 8, w - 8, h - 16);
   
@@ -240,7 +235,7 @@ function drawCar(x, y, color, isPlayer) {
   ctx.fillRect(-w/2 + 5, -h/2 + 2, w - 10, 6);
   ctx.fillRect(-w/2 + 5, h/2 - 8, w - 10, 6);
   
-  // Фары (если это игрок)
+  // Фары
   if (isPlayer) {
     ctx.fillStyle = '#ffff00';
     ctx.fillRect(-w/2 + 2, -h/2 + 2, 4, 4);
@@ -249,12 +244,10 @@ function drawCar(x, y, color, isPlayer) {
   ctx.restore();
 }
 
-// Функция для отрисовки человечка (вид сверху)
 function drawPlayer(x, y, color, dir) {
   ctx.save();
   ctx.translate(x, y);
   
-  // Тень
   ctx.fillStyle = 'rgba(0,0,0,0.4)';
   ctx.beginPath();
   ctx.ellipse(2, 2, 12, 12, 0, 0, Math.PI*2);
@@ -268,7 +261,7 @@ function drawPlayer(x, y, color, dir) {
   ctx.arc(0, 0, 10, 0, Math.PI*2);
   ctx.fill();
   
-  // Голова (смотрит вправо)
+  // Голова
   ctx.fillStyle = '#ffcc99';
   ctx.beginPath();
   ctx.arc(4, 0, 5, 0, Math.PI*2);
@@ -319,8 +312,8 @@ function draw() {
         ctx.strokeStyle = '#444';
         ctx.strokeRect(sx, sy, TILE, TILE);
       } else {
-        // Здание (с эффектом 3D и тенью)
-        ctx.fillStyle = '#111'; // Тень здания
+        // Здание
+        ctx.fillStyle = '#111'; // Тень
         ctx.fillRect(sx + 4, sy + 4, TILE, TILE);
         
         ctx.fillStyle = '#4a3b2c'; // Стены
@@ -329,8 +322,8 @@ function draw() {
         ctx.fillStyle = '#33281e'; // Крыша
         ctx.fillRect(sx + 4, sy + 4, TILE - 8, TILE - 8);
         
-        // Окна
-        ctx.fillStyle = Math.random() > 0.5 ? '#ffe9a0' : '#222'; 
+        // Окна (детерминированные, чтобы не мигали)
+        ctx.fillStyle = ((tx * 7 + ty * 13) % 5 === 0) ? '#ffe9a0' : '#222'; 
         ctx.fillRect(sx + 10, sy + 10, 6, 6);
         ctx.fillRect(sx + 24, sy + 24, 6, 6);
       }
@@ -425,15 +418,13 @@ function draw() {
   ctx.arc(mapX + mapSize/2, mapY + mapSize/2, mapSize/2 - 2, 0, Math.PI*2);
   ctx.clip();
 
-  // Точки игроков на радаре
   for (const p of players.values()) {
     const px = mapX + (p.x / (MAP_W * TILE)) * mapSize;
     const py = mapY + (p.y / (MAP_H * TILE)) * mapSize;
-    ctx.fillStyle = '#f00'; // Враги красные
+    ctx.fillStyle = '#f00';
     ctx.fillRect(px-2, py-2, 4, 4);
   }
   
-  // Свой маркер (белый)
   const myPx = mapX + (me.x / (MAP_W * TILE)) * mapSize;
   const myPy = mapY + (me.y / (MAP_H * TILE)) * mapSize;
   ctx.fillStyle = '#fff';
@@ -441,7 +432,6 @@ function draw() {
   ctx.arc(myPx, myPy, 4, 0, Math.PI*2);
   ctx.fill();
 
-  // Деньги на радаре
   if(loots) {
     for(const l of loots) {
       const lx = mapX + (l.x / (MAP_W * TILE)) * mapSize;
@@ -454,7 +444,7 @@ function draw() {
 
   ctx.restore();
 
-  // Обновляем HUD
+  // HUD
   document.getElementById('hud').innerHTML =
     `<b>${me.name}</b><br>` +
     `<span style="color:#0f0">HP: ${me.hp}</span> | ` +
