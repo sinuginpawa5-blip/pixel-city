@@ -93,19 +93,6 @@ document.getElementById('shoot').addEventListener('touchend', e => { e.preventDe
 document.getElementById('shoot').addEventListener('touchcancel', () => { input.shoot = false; });
 document.getElementById('action').addEventListener('touchstart', e => { e.preventDefault(); actionQueue++; }, {passive:false});
 
-addEventListener('keydown', e => {
-  if (e.key==='w'||e.key==='ArrowUp') input.dy=-1;
-  if (e.key==='s'||e.key==='ArrowDown') input.dy=1;
-  if (e.key==='a'||e.key==='ArrowLeft') input.dx=-1;
-  if (e.key==='d'||e.key==='ArrowRight') input.dx=1;
-  if (e.key===' ') input.shoot=true;
-  if (e.key==='e'||e.key==='E') actionQueue++;
-});
-addEventListener('keyup', e => {
-  if (['w','s','a','d','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.key)) { input.dx=0; input.dy=0; }
-  if (e.key===' ') input.shoot=false;
-});
-
 let ws;
 function connect() {
   const proto = location.protocol === 'https:' ? 'wss://' : 'ws://';
@@ -150,7 +137,10 @@ function update(dt) {
     actionQueue--;
     if (me.inCar) {
       const car = cars.find(c => c.id === me.carId);
-      if (car) { me.x = car.x + 35; me.y = car.y; ws?.send(JSON.stringify({type:'carUpdate', carId:car.id, x:car.x, y:car.y, occupied:false})); }
+      if (car) { 
+        me.x = car.x + 35; me.y = car.y; 
+        if (ws && ws.readyState === 1) ws.send(JSON.stringify({type:'carUpdate', carId:car.id, x:car.x, y:car.y, occupied:false})); 
+      }
       me.inCar = false; me.carId = 0;
     } else {
       const near = cars.find(c => !c.occupied && Math.hypot(c.x-me.x, c.y-me.y) < 75);
@@ -162,7 +152,7 @@ function update(dt) {
     const car = cars.find(c => c.id === me.carId);
     if (car) {
       car.x = me.x; car.y = me.y;
-      ws?.send(JSON.stringify({type:'carUpdate', carId:car.id, x:me.x, y:me.y, occupied:true}));
+      if (ws && ws.readyState === 1) ws.send(JSON.stringify({type:'carUpdate', carId:car.id, x:me.x, y:me.y, occupied:true}));
     }
   }
 
@@ -172,7 +162,7 @@ function update(dt) {
     const bx = me.x + Math.cos(me.dir) * 20;
     const by = me.y + Math.sin(me.dir) * 20;
     bullets.push({ x:bx, y:by, dx:Math.cos(me.dir)*650, dy:Math.sin(me.dir)*650, life:1.2, from:me.id });
-    ws?.send(JSON.stringify({ type:'shoot', x:bx, y:by, dx:Math.cos(me.dir)*650, dy:Math.sin(me.dir)*650 }));
+    if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type:'shoot', x:bx, y:by, dx:Math.cos(me.dir)*650, dy:Math.sin(me.dir)*650 }));
   }
 
   for (let i = bullets.length - 1; i >= 0; i--) {
@@ -187,7 +177,7 @@ function update(dt) {
   const now = performance.now();
   if (now - lastSend > 50) {
     lastSend = now;
-    ws?.send(JSON.stringify({ type:'state', x:me.x, y:me.y, inCar:me.inCar, carId:me.carId }));
+    if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type:'state', x:me.x, y:me.y, inCar:me.inCar, carId:me.carId }));
   }
 }
 
