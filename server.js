@@ -54,7 +54,11 @@ wss.on('connection', (ws) => {
 
     if (m.type === 'join') {
       const spawn = randRoad();
-      players.set(id, { id, name: m.name || 'Anon', color: m.color || '#0f0', x: spawn.x, y: spawn.y, inCar: false, carId: 0 });
+      players.set(id, { 
+        id, name: m.name || 'Anon', color: m.color || '#0f0', 
+        x: spawn.x, y: spawn.y, inCar: false, carId: 0, 
+        hp: 100, kills: 0, deaths: 0 
+      });
       ws.send(JSON.stringify({ type:'init', id, cars, players: Array.from(players.values()) }));
       broadcast({ type:'playerJoin', player: players.get(id) }, id);
     } else if (m.type === 'state') {
@@ -65,6 +69,22 @@ wss.on('connection', (ws) => {
     } else if (m.type === 'carUpdate') {
       const car = cars.find(c => c.id === m.carId);
       if (car) { car.x = m.x; car.y = m.y; car.occupied = m.occupied; }
+    } else if (m.type === 'hit') {
+      const victim = players.get(m.victim);
+      const attacker = players.get(id);
+      if (victim && attacker && victim.hp > 0) {
+        victim.hp -= 25; // 4 выстрела = смерть
+        if (victim.hp <= 0) {
+          victim.hp = 100;
+          victim.deaths++;
+          attacker.kills++;
+          const spawn = randRoad();
+          victim.x = spawn.x;
+          victim.y = spawn.y;
+          broadcast({ type:'respawn', id: victim.id, x: victim.x, y: victim.y });
+        }
+        broadcast({ type:'syncStats', id: victim.id, hp: victim.hp, kills: victim.kills, deaths: victim.deaths });
+      }
     }
   });
 
